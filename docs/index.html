@@ -63,6 +63,16 @@ header .sync{margin-left:auto;font-size:12px;color:var(--sub)}
 .c.boss .hd{color:var(--boss)}.c.boss .tx{color:#fff}
 .empty{color:var(--sub);font-size:13px;padding:10px 0}
 .demo{position:fixed;right:12px;bottom:12px;font-size:11px;font-weight:700;padding:6px 10px;border-radius:999px;background:var(--accent);color:#1a1d33;display:none}
+.sheet{position:fixed;inset:0;background:rgba(5,7,20,.6);display:none;align-items:flex-end;justify-content:center;z-index:20}
+.sheet.on{display:flex}
+.sheet .box{width:min(560px,100%);background:var(--panel);border:1px solid var(--line);border-radius:18px 18px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom))}
+.sheet h3{font-weight:800;font-size:17px}.sheet p{font-size:12.5px;color:var(--sub);margin-top:4px;line-height:1.5}
+.sheet textarea{width:100%;height:96px;margin-top:12px;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:var(--ink);font:500 14px P,sans-serif;padding:10px;resize:none}
+.sheet .bt{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.sheet button{flex:1;min-width:120px;border:0;border-radius:11px;padding:12px;font:700 14px P,sans-serif;cursor:pointer;background:rgba(255,255,255,.1);color:var(--ink)}
+.sheet button.main{background:var(--accent);color:#1a1d33}
+.sheet .res{margin-top:8px;font-size:12px;color:var(--sub);min-height:16px}
+.ag,.plate{cursor:pointer}
 /* 폰 */
 @media (max-width:760px){
   body{overflow:auto}
@@ -98,6 +108,7 @@ header .sync{margin-left:auto;font-size:12px;color:var(--sub)}
   <section class="chat"><div class="ch">직원들 대화 <span>대표님 지시 · 팀장 지시 · 팀원 보고</span></div><div class="feed" id="feed"></div></section>
 </main>
 </div>
+<div class="sheet" id="sheet"><div class="box"><h3 id="shT">지시 보내기</h3><p id="shP"></p><textarea id="shX" placeholder="예: 3번 장면은 손 동작을 더 작게 다시 만들어줘"></textarea><div class="bt" id="shB"></div><div class="res" id="shR"></div></div></div>
 <div class="demo" id="demo">예시 데이터</div>
 <script>
 const qs=new URLSearchParams(location.search);
@@ -139,10 +150,29 @@ function render(){
   const stage=document.getElementById('stage');stage.querySelectorAll('.plate').forEach(e=>e.remove());
   const seats=(T&&T.seats)||[];
   r.agents.forEach(a=>{if(a.seat==null||!seats[a.seat])return;const [x,y]=seats[a.seat];const p=document.createElement('div');p.className='plate '+a.status;p.style.left=x+'%';p.style.top=y+'%';
-    p.innerHTML=`<div class="t"><i></i>${esc(a.name)}</div><div class="r">${esc(a.role)}</div><div class="w">${esc(a.now)}</div>${a.pct!=null?`<div class="b"><span style="width:${a.pct}%"></span></div>`:''}`;stage.appendChild(p)});
+    p.onclick=()=>openSheet(a);p.innerHTML=`<div class="t"><i></i>${esc(a.name)}</div><div class="r">${esc(a.role)}</div><div class="w">${esc(a.now)}</div>${a.pct!=null?`<div class="b"><span style="width:${a.pct}%"></span></div>`:''}`;stage.appendChild(p)});
   document.getElementById('roster').innerHTML='<div class="rh">직원 명단</div>'+r.agents.map(a=>`<div class="ag ${a.status}"><div class="av" style="background:${a.color}">${esc(a.name.slice(0,1))}</div><div><div class="nm">${esc(a.name)} <span>${esc(a.role)}</span></div><div class="ds">${esc(a.now)}</div></div><div class="tm">${a.status==='run'?'<b>일하는 중</b>':a.status==='done'?'끝남':'쉬는 중'}${ago(a.updated)}</div></div>`).join('');
+  document.querySelectorAll('#roster .ag').forEach((el,i)=>el.onclick=()=>openSheet(r.agents[i]));
   const f=document.getElementById('feed');
   f.innerHTML=(r.comments||[]).length?r.comments.slice().reverse().map(c=>`<div class="c ${c.from==='대표님'?'boss':''}"><div class="av" style="background:${colorOf(r,c.from)}">${esc(c.from.slice(0,1))}</div><div><div class="hd">${esc(c.from)} <em>→ ${esc(c.to)}</em><span>${hm(c.ts)}</span></div><div class="tx">${esc(c.text)}</div></div></div>`).join(''):'<div class="empty">아직 대화가 없어요.</div>';
 }
+
+let target=null;
+function openSheet(a){ if(!D.canSend){return}
+  target=a;const sh=document.getElementById('sheet');sh.classList.add('on');
+  document.getElementById('shT').textContent=a.name+'에게 지시';
+  document.getElementById('shP').textContent=a.status==='run'?'지금 일하는 중이에요. "이어서"는 지금 단계 끝나고 바로 하고, "바로 끼어들기"는 하던 걸 멈추고 이 말부터 들어요.':'쉬는 중이에요. "깨워서 시키기"를 누르면 이 말로 다시 일을 시작해요.';
+  const b=document.getElementById('shB');
+  b.innerHTML=a.status==='run'?'<button class="main" data-m="queue">이어서 하기</button><button data-m="steer">바로 끼어들기</button><button data-m="x">닫기</button>':'<button class="main" data-m="resume">깨워서 시키기</button><button data-m="x">닫기</button>';
+  b.querySelectorAll('button').forEach(x=>x.onclick=()=>x.dataset.m==='x'?closeSheet():send(x.dataset.m));
+  document.getElementById('shR').textContent='';document.getElementById('shX').focus();
+}
+function closeSheet(){document.getElementById('sheet').classList.remove('on')}
+document.getElementById('sheet').onclick=e=>{if(e.target.id==='sheet')closeSheet()};
+async function send(mode){const t=document.getElementById('shX').value.trim();const r=document.getElementById('shR');if(!t){r.textContent='보낼 말을 적어주세요';return}
+  r.textContent='보내는 중...';
+  try{const res=await fetch('api/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:target.id,mode,text:t})});const j=await res.json();
+    r.textContent=j.ok?'전달했어요. 아래 대화에 곧 보여요.':'전달 못 했어요: '+(j.message||'');if(j.ok){document.getElementById('shX').value='';setTimeout(closeSheet,900)}}
+  catch(e){r.textContent='전달 못 했어요(예시 화면에서는 보낼 수 없어요)'}}
 load();setInterval(load,5000);
 </script></body></html>

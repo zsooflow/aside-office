@@ -8,7 +8,7 @@ Aside 데이터에는 절대 쓰지 않습니다. 파이썬 기본 모듈만 씁
 실행:  python3 server.py            (http://localhost:8787)
 설정:  config.json (없으면 기본값)
 """
-import json, os, re, sqlite3, time, glob, secrets, socket
+import json, os, re, sqlite3, time, glob, secrets, socket, subprocess
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
@@ -27,6 +27,8 @@ DEFAULT_CFG = {
     "theme": "pixel",
     "access_key": "",       # 비우면 처음 실행 때 자동 생성 (폰에서 볼 때 필요)
     "send_link": "",        # 지시 보내기 버튼 링크 (예: 텔레그램 봇 t.me/...)
+    "allow_send": True,      # 화면에서 직원에게 지시 보내기 (Aside CLI 공식 명령 사용)
+    "aside_cli": "$HOME/.aside/cli/Aside CLI.app/Contents/MacOS/aside",
     "team_rules": [          # 작업 제목 → 팀 이름
         ["밈|크리스마스", "밈팀"], ["드라마", "드라마팀"], ["시트콤", "시트콤팀"],
         ["레퍼런스|쇼츠", "레퍼런스팀"], ["덱|Figma|피그마", "덱팀"], ["사무실|대시보드", "사무실팀"],
@@ -194,7 +196,31 @@ def build_state():
         rooms.append({"id": pid, "name": pname, "agents": agents, "comments": comments[-CFG["max_comments"]:], "older": older})
     rooms.sort(key=lambda r: -max([a["updated"] for a in r["agents"]] or [0]))
     db.close()
-    return {"syncedAt": int(now * 1000), "rooms": rooms, "theme": CFG["theme"], "sendLink": CFG["send_link"]}
+    return {"syncedAt": int(now * 1000), "rooms": rooms, "theme": CFG["theme"], "sendLink": CFG["send_link"], "canSend": bool(CFG.get("allow_send"))}
+
+
+def send_to_session(sid, mode, text):
+    """Aside CLI 공식 명령으로 지시 전달. queue=지금 단계 끝나면, steer=바로 끼어들기, resume=쉬는 작업 깨우기"""
+    if mode not in ("queue", "steer", "resume"):
+        return False, "mode는 queue, steer, resume 중 하나"
+    if not re.fullmatch(r"[A-Za-z0-9_-]{6,64}", sid or ""):
+        return False, "작업 id가 이상해요"
+    text = (text or "").strip()[:2000]
+    if not text:
+        return False, "보낼 말이 비어 있어요"
+    cli = os.path.expandvars(CFG["aside_cli"])
+    cmd = [cli, "session", mode, sid, text]
+    if mode == "resume":
+        cmd[3:3] = ["--timeout", "3s"]
+    if mode in ("queue", "steer"):
+        cmd[3:3] = ["--host", "local"]
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=40)
+    except Exception as e:
+        return False, str(e)
+    out = (p.stdout + p.stderr).strip()
+    ok = p.returncode == 0 or (mode == "resume" and "timed out" in out.lower())
+    return ok, out[-400:]
 
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *a, **kw):
@@ -228,6 +254,23 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Set-Cookie", f"key={CFG['access_key']}; Path=/; Max-Age=2592000; SameSite=Lax")
             self.send_header("Location", "/"); self.end_headers(); return
         return super().do_GET()
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        if not self._authed():
+            self.send_response(403); self.end_headers(); return
+        if u.path == "/api/send" and CFG.get("allow_send"):
+            n = int(self.headers.get("Content-Length") or 0)
+            try:
+                body = json.loads(self.rfile.read(min(n, 20000)) or b"{}")
+            except Exception:
+                body = {}
+            ok, msg = send_to_session(body.get("id"), body.get("mode"), body.get("text"))
+            res = json.dumps({"ok": ok, "message": msg}, ensure_ascii=False).encode()
+            self.send_response(200 if ok else 400)
+            self.send_header("Content-Type", "application/json; charset=utf-8"); self.end_headers(); self.wfile.write(res)
+            return
+        self.send_response(404); self.end_headers()
 
 def lan_ip():
     try:
