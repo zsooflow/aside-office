@@ -150,9 +150,11 @@ function render(){
   const stage=document.getElementById('stage');stage.querySelectorAll('.plate').forEach(e=>e.remove());
   const seats=(T&&T.seats)||[];
   r.agents.forEach(a=>{if(a.seat==null||!seats[a.seat])return;const [x,y]=seats[a.seat];const p=document.createElement('div');p.className='plate '+a.status;p.style.left=x+'%';p.style.top=y+'%';
-    p.onclick=()=>openSheet(a);p.innerHTML=`<div class="t"><i></i>${esc(a.name)}</div><div class="r">${esc(a.role)}</div><div class="w">${esc(a.now)}</div>${a.pct!=null?`<div class="b"><span style="width:${a.pct}%"></span></div>`:''}`;stage.appendChild(p)});
-  document.getElementById('roster').innerHTML='<div class="rh">직원 명단</div>'+r.agents.map(a=>`<div class="ag ${a.status}"><div class="av" style="background:${a.color}">${esc(a.name.slice(0,1))}</div><div><div class="nm">${esc(a.name)} <span>${esc(a.role)}</span></div><div class="ds">${esc(a.now)}</div></div><div class="tm">${a.status==='run'?'<b>일하는 중</b>':a.status==='done'?'끝남':'쉬는 중'}${ago(a.updated)}</div></div>`).join('');
-  document.querySelectorAll('#roster .ag').forEach((el,i)=>el.onclick=()=>openSheet(r.agents[i]));
+    p.onclick=()=>openSheet(a);p.innerHTML=`<div class="t"><i></i>${esc(a.name)}</div><div class="r">${a.lead?'팀장 · ':''}${esc(a.model||'')}</div><div class="w">${esc(a.now)}</div>${a.pct!=null?`<div class="b"><span style="width:${a.pct}%"></span></div>`:''}`;stage.appendChild(p)});
+  const teams={};r.agents.forEach(a=>{(teams[a.teamId||a.id]=teams[a.teamId||a.id]||[]).push(a)});
+  const order=r.agents.filter(a=>a.lead).map(a=>a.id);
+  document.getElementById('roster').innerHTML=order.map(tid=>{const lead=r.agents.find(a=>a.id===tid);const mem=(teams[tid]||[]).filter(a=>a.id!==tid);return `<div class="rh">팀 · ${esc(lead.team||lead.role)} <span style="font-weight:500">(팀원 ${mem.length}명)</span></div>`+[lead,...mem].map(a=>`<div class="ag ${a.status}" data-id="${a.id}"><div class="av" style="background:${a.color}">${esc(a.name.slice(0,1))}</div><div><div class="nm">${esc(a.name)} <span>${a.lead?'팀장':'팀원'} · ${esc(a.model||'')}</span></div><div class="ds">${esc(a.now)}</div></div><div class="tm">${a.status==='run'?'<b>일하는 중</b>':a.status==='done'?'끝남':'쉬는 중'}${ago(a.updated)}</div></div>`).join('')}).join('');
+  document.querySelectorAll('#roster .ag').forEach(el=>el.onclick=()=>openSheet(r.agents.find(a=>a.id===el.dataset.id)));
   const f=document.getElementById('feed');
   f.innerHTML=(r.comments||[]).length?r.comments.slice().reverse().map(c=>`<div class="c ${c.from==='대표님'?'boss':''}"><div class="av" style="background:${colorOf(r,c.from)}">${esc(c.from.slice(0,1))}</div><div><div class="hd">${esc(c.from)} <em>→ ${esc(c.to)}</em><span>${hm(c.ts)}</span></div><div class="tx">${esc(c.text)}</div></div></div>`).join(''):'<div class="empty">아직 대화가 없어요.</div>';
 }

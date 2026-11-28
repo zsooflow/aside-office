@@ -122,6 +122,27 @@ def first_quote(s):
     m = re.search(r"[\"“]([^\"”]{6,140})[\"”]", s or "")
     return m.group(1) if m else ""
 
+
+def model_of(row):
+    try:
+        m = json.loads(row["model"] or "{}")
+        mid = m.get("modelId") or ""
+    except Exception:
+        mid = str(row["model"] or "")
+    mid = mid.split("/")[-1]
+    if mid.startswith("claude-"):
+        parts = mid[7:].split("-")
+        name = parts[0].capitalize()
+        ver = ".".join(p for p in parts[1:] if p.isdigit())
+        return (name + " " + ver).strip()
+    if mid.startswith("gpt-"):
+        return "GPT-" + mid[4:]
+    return mid
+
+def short_title(t, n=14):
+    t = (t or "").strip()
+    return t if len(t) <= n else t[: n - 1] + "…"
+
 def build_state():
     db = sqlite3.connect(f"file:{os.path.join(CFG['aside_dir'], 'state.db')}?mode=ro", uri=True, timeout=2)
     db.row_factory = sqlite3.Row
@@ -129,7 +150,7 @@ def build_state():
     since = now - CFG["hours"] * 3600
     projects = {r["id"]: (r["name"] or r["id"]) for r in db.execute("select id,name from projects where archived_at is null")}
     rows = db.execute(
-        "select id,project_id,parent_id,title,status,created_at,updated_at,trigger from sessions "
+        "select id,project_id,parent_id,title,status,created_at,updated_at,trigger,model from sessions "
         "where updated_at>? and archived_at is null and coalesce(incognito,0)=0 and coalesce(ephemeral,0)=0", (since,)
     ).fetchall()
     rooms = []
@@ -151,7 +172,7 @@ def build_state():
                 name = re.split(r"[ ·:,(]", (r["title"] or "직원").strip())[0][:10] or "직원"
             msgs = tail_messages(r["id"], (r["created_at"] - 5) * 1000)
             running = r["status"] == "running"
-            agents.append({"id": r["id"], "name": name, "role": r["title"], "lead": name == "팀장",
+            agents.append({"id": r["id"], "name": "팀장" if name == "팀장" else name, "team": short_title(r["title"]), "teamId": r["id"], "model": model_of(r), "role": r["title"], "lead": True,
                            "status": "run" if running else ("done" if now - r["updated_at"] < 6 * 3600 else "idle"),
                            "now": now_doing(msgs, running), "updated": int(r["updated_at"] * 1000), "pct": None})
             for m in msgs[-80:]:
@@ -171,7 +192,7 @@ def build_state():
             running = k["status"] == "running"
             parent = next((a for a in agents if a["id"] == k["parent_id"]), None)
             pname_ = parent["name"] if parent else "팀장"
-            latest[team] = {"id": k["id"], "name": team, "role": k["title"], "lead": False,
+            latest[team] = {"id": k["id"], "name": short_title(k["title"], 12), "team": parent["team"] if parent else "", "teamId": k["parent_id"], "model": model_of(k), "role": k["title"], "lead": False,
                             "status": "run" if running else "done", "now": now_doing(msgs, running),
                             "updated": int(k["updated_at"] * 1000), "pct": None if running else 100}
             first = True

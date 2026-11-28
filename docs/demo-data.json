@@ -17,62 +17,80 @@
      "now": "팀원 진행 상황 확인",
      "updated": 1795875576344,
      "pct": null,
-     "seat": 0
+     "seat": 0,
+     "teamId": "demo0",
+     "team": "달빛랩 연말 캠페인",
+     "model": "Opus 5.5"
     },
     {
      "id": "demo1",
-     "name": "밈팀",
+     "name": "크리스마스 밈 영상",
      "role": "크리스마스 밈 영상",
      "lead": false,
      "status": "run",
      "now": "트렌드 사이트에서 템플릿 찾기",
      "updated": 1795875516344,
      "pct": 35,
-     "seat": 1
+     "seat": 1,
+     "teamId": "demo0",
+     "team": "달빛랩 연말 캠페인",
+     "model": "Sonnet 5"
     },
     {
      "id": "demo2",
-     "name": "드라마팀",
+     "name": "사극 숏드라마 1화",
      "role": "사극 마법학교 숏드라마 1화",
      "lead": false,
      "status": "run",
      "now": "3번 장면 생성 기다리는 중",
      "updated": 1795875456344,
      "pct": 60,
-     "seat": 2
+     "seat": 2,
+     "teamId": "demo0",
+     "team": "달빛랩 연말 캠페인",
+     "model": "Sonnet 5"
     },
     {
      "id": "demo3",
-     "name": "시트콤팀",
+     "name": "옛날 시트콤 1편",
      "role": "옛날 시트콤 1편",
      "lead": false,
      "status": "run",
      "now": "대사 들리는지 확인",
      "updated": 1795875396344,
      "pct": 85,
-     "seat": 3
+     "seat": 3,
+     "teamId": "demo0",
+     "team": "달빛랩 연말 캠페인",
+     "model": "Sonnet 5"
     },
     {
      "id": "demo4",
-     "name": "광고팀",
+     "name": "인스타 광고 초안",
      "role": "인스타 광고 초안",
      "lead": false,
      "status": "run",
      "now": "캡션·타겟·예산 초안 작성",
      "updated": 1795875336344,
      "pct": 40,
-     "seat": 4
+     "seat": 4,
+     "teamId": "demo0",
+     "team": "달빛랩 연말 캠페인",
+     "model": "Sonnet 5"
     },
     {
      "id": "demo5",
-     "name": "비서",
+     "name": "메시지 전달",
      "role": "대표님 메시지 전달",
      "lead": false,
      "status": "done",
      "now": "대기 중",
      "updated": 1795873776344,
      "pct": 100,
-     "seat": 5
+     "seat": 5,
+     "teamId": "demo0",
+     "team": "달빛랩 연말 캠페인",
+     "model": "Sonnet 5"
     }
    ],
    "comments": [
@@ -146,18 +164,24 @@
      "now": "이번 주 글감 정리",
      "updated": 1795870176344,
      "pct": null,
-     "seat": 0
+     "seat": 0,
+     "teamId": "demo0",
+     "team": "블로그 운영",
+     "model": "Opus 5.5"
     },
     {
      "id": "demo1",
-     "name": "글쓰기팀",
+     "name": "신제품 소개 글",
      "role": "신제품 소개 글",
      "lead": false,
      "status": "done",
      "now": "예약 발행 완료",
      "updated": 1795869876344,
      "pct": 100,
-     "seat": 1
+     "seat": 1,
+     "teamId": "demo0",
+     "team": "블로그 운영",
+     "model": "Sonnet 5"
     }
    ],
    "comments": [
