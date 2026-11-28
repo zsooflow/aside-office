@@ -1,0 +1,45 @@
+{
+  "_설명": "팀 이름, 팀장 이름, 직원 모습은 여기서 사람이 정해요. 하위 작업 제목이 '[팀명] 작업명'이면 그 팀으로 묶여요. 형식이 아니면 '팀 미지정'으로 보여요.",
+  "avatar_style": "emoji",
+  "lead": {
+    "name": "팀장",
+    "emoji": "🧑‍💼",
+    "color": "#ffd66b",
+    "image": "avatars/lead.png"
+  },
+  "teams": {
+    "밈팀": {
+      "emoji": "🎄",
+      "color": "#ff9a8c",
+      "image": "avatars/meme.png"
+    },
+    "드라마팀": {
+      "emoji": "🎬",
+      "color": "#8fd0ff",
+      "image": "avatars/drama.png"
+    },
+    "시트콤팀": {
+      "emoji": "📺",
+      "color": "#c2b3ff",
+      "image": "avatars/sitcom.png"
+    },
+    "광고팀": {
+      "emoji": "📣",
+      "color": "#7fe0b0",
+      "image": ""
+    },
+    "글쓰기팀": {
+      "emoji": "✍️",
+      "color": "#ffb86b",
+      "image": ""
+    },
+    "비서": {
+      "emoji": "📨",
+      "color": "#f7a8d8",
+      "image": ""
+    }
+  },
+  "members": {},
+  "rooms": {},
+  "_avatar_style_설명": "initial=이름 첫 글자, emoji=이모지, image=그림 파일(web/avatars/ 안). image인데 그림이 없으면 이모지, 이모지도 없으면 첫 글자로 보여요."
+}

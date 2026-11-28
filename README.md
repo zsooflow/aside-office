@@ -1,21 +1,22 @@
-# Aside 사무실 (aside-office)
+# Aside Agent Office (AI 직원 사무실)
 
-Aside에서 돌아가는 AI 작업들을 **사무실처럼** 보여주는 대시보드예요.
+Aside에서 돌아가는 AI 작업들을 **AI 직원 사무실처럼** 보여주는 대시보드예요.
 
-![Aside 사무실](docs/screenshot.png)
+![Aside Agent Office](docs/screenshot.png)
 
 - **방 = 프로젝트**: Aside 프로젝트마다 방이 하나씩 생겨요.
-- **팀 = 채팅**: 프로젝트 안의 채팅 하나가 팀 하나예요. 채팅이 팀장이고, 그 채팅이 나눠 맡긴 하위 작업이 팀원이에요. 채팅이 여러 개면 팀이 여러 개예요.
-- **명찰**: 이름(맡긴 작업명), 팀장/팀원, 모델(예: Opus 5.5)이 붙어요.
-- **직원 = 작업**: 대표님이 대화하는 작업이 팀장, 팀장이 나눠 준 하위 작업이 팀원이에요.
-- **머리 위 명찰**: 누가 무슨 역할이고, **지금 이 순간 무슨 단계를 하고 있는지**가 떠요. (예: "Higgsfield 생성 확인")
+- **팀장 = 채팅**: 프로젝트 안의 채팅 하나가 팀장 한 명이에요. 채팅이 여러 개면 팀장도 여러 명(팀장, 팀장 2)이에요.
+- **팀원 = 하위 작업**: 그 채팅이 나눠 맡긴 하위 작업이에요. 제목이 `[팀명] 작업명`이면 그 팀으로 묶이고, 아니면 **팀 미지정**으로 보여요.
+- **팀 이름은 사람이 정해요**: `teams.json`에 적은 이름만 써요. AI가 '드라마팀' 같은 이름을 지어내지 않아요. ([규칙 예시](docs/guide/규칙예시.md))
+- **명찰**: 작업명, 팀, 모델(예: Opus 5.5), 지금 하는 단계가 머리 위에 떠요.
 - **아래 대화**: 대표님 지시 → 팀장 지시 → 팀원 보고가 실제 기록 그대로 쌓여요.
-- **폰에서 보기**: 같은 와이파이(또는 Tailscale)면 폰 브라우저로 바로 봐요. 텔레그램 중계보다 빠르고, 에이전트가 일하는 중이어도 언제든 상황을 볼 수 있어요.
+- **폰에서 보기**: 같은 와이파이(또는 Tailscale)면 폰 브라우저로 바로 봐요.
 - **직원에게 바로 지시**: 직원 카드를 누르면 지시 창이 떠요. Aside CLI 공식 명령을 써요.
   - 일하는 중: **이어서 하기**(지금 단계 끝나면 바로) / **바로 끼어들기**(하던 걸 멈추고 이 말부터)
   - 쉬는 중: **깨워서 시키기**
+- **꾸미기**: 사무실 테마와 직원 모습(첫 글자·이모지·그림)을 바꿀 수 있어요. ([꾸미기 프롬프트](docs/guide/꾸미기_프롬프트.md))
 
-예시 화면 먼저 보기: https://zsooflow.github.io/aside-office/ (예시 데이터)
+예시 화면 먼저 보기: https://zsooflow.github.io/aside-agent-office/ (예시 데이터)
 
 ## 어떻게 동작해요
 
@@ -24,6 +25,7 @@ Aside는 작업 기록을 내 Mac 안(`~/.aside/u/0/state.db`, `sessions/*/messa
 
 ```
 Aside 작업 기록 (읽기만) ──> server.py ──> /api/state (JSON) ──> web/index.html (사무실 화면)
+                          teams.json (팀 이름·직원 모습, 사람이 편집)
 ```
 
 ## 실행
@@ -31,8 +33,9 @@ Aside 작업 기록 (읽기만) ──> server.py ──> /api/state (JSON) ─�
 준비물: Aside를 쓰는 Mac, Python 3 (기본 설치된 것으로 충분, 추가 설치 없음)
 
 ```bash
-git clone https://github.com/zsooflow/aside-office.git
-cd aside-office
+git clone https://github.com/zsooflow/aside-agent-office.git
+cd aside-agent-office
+cp teams.example.json teams.json   # 팀 이름 정하기 (안 해도 예시로 돌아가요)
 python3 server.py
 ```
 
@@ -42,7 +45,7 @@ python3 server.py
 - 밖에서도 보려면 Tailscale 같은 개인 네트워크를 쓰세요. 공개 인터넷에 그대로 열지 마세요.
 
 Aside에게 맡겨도 돼요:
-> "github.com/zsooflow/aside-office 받아서 내 Mac에서 켜고, 폰으로 볼 주소 알려줘"
+> github.com/zsooflow/aside-agent-office 받아서 내 Mac에서 켜고, 폰으로 볼 주소 알려줘
 
 ## 설정 (config.json)
 
@@ -59,7 +62,19 @@ Aside에게 맡겨도 돼요:
 | `send_link` | 왼쪽 아래 링크 버튼 (예: 내 텔레그램 봇 주소) |
 | `allow_send` | 직원 카드에서 지시 보내기 켜기/끄기 (기본 켬) |
 | `aside_cli` | Aside CLI 위치 (기본: ~/.aside/cli/Aside CLI.app/Contents/MacOS/aside) |
-| `team_rules` | 작업 제목에 들어간 단어로 팀 이름 정하기 (예: "드라마" → 드라마팀) |
+
+## 팀 이름과 직원 모습 (teams.json)
+
+| 항목 | 뜻 |
+|---|---|
+| `lead.name` | 팀장 이름 (기본 `팀장`) |
+| `teams` | 팀 목록. 하위 작업 제목의 `[팀명]`과 똑같이 적어요 |
+| `avatar_style` | 직원 모습: `initial`(첫 글자) · `emoji` · `image` |
+| `emoji` / `image` / `color` | 팀(또는 팀장)별 이모지, 그림 파일(`web/avatars/…`), 색 |
+| `members` | 작업명별로 따로 모습 지정 (선택) |
+| `rooms` | 프로젝트별로 팀장 이름 바꾸기 (선택). 예: `{"ai-강의": {"lead": {"name": "총괄"}}}` |
+
+`teams.json`은 깃에 올라가지 않아요. 처음엔 `teams.example.json`을 복사해서 쓰세요.
 
 ## 내 사무실로 깎기 (테마)
 
@@ -87,10 +102,11 @@ web/themes/pixel/
 ```
 
 - `seats`: 명찰을 붙일 머리 위치. 그림의 가로 %, 세로 %. 첫 칸이 팀장 자리.
-- 테마 바꾸기: `config.json`의 `theme`을 바꾸거나 주소 뒤에 `?theme=이름`
+- 테마 바꾸기: 왼쪽 **사무실 테마** 메뉴에서 고르기 (폴더만 넣으면 메뉴에 저절로 나와요). 기본값은 `config.json`의 `theme`, 주소 뒤 `?theme=이름`도 돼요.
+- 선택: `filter`(그림 색 바꾸기, CSS filter), `css`(화면 스타일 덮어쓰기). 예시 `web/themes/cafe/`는 기존 그림 색만 바꾼 무료 테마예요.
 
 Aside에게 이렇게 시키면 돼요:
-> "aside-office에 새 테마 만들어줘. 우리 가게 느낌의 사무실 그림을 그리고, 직원 6명 자리 좌표를 theme.json에 맞춰 넣어줘. 색은 우리 브랜드 색으로."
+> "aside-agent-office에 새 테마 만들어줘. 우리 가게 느낌의 사무실 그림을 그리고, 직원 6명 자리 좌표를 theme.json에 맞춰 넣어줘. 색은 우리 브랜드 색으로."
 
 ## 개인정보
 
@@ -105,4 +121,4 @@ Aside에게 이렇게 시키면 돼요:
 
 ## 라이선스
 
-코드: MIT. 글꼴: Pretendard (SIL Open Font License, `web/fonts/OFL.txt`). 픽셀 사무실 그림은 AI로 만든 예시 그림이에요.
+코드: MIT. 글꼴: Pretendard (SIL Open Font License, `web/fonts/OFL.txt`). 픽셀 사무실 그림과 `web/avatars/` 직원 그림(사무실 그림에서 잘라낸 것)은 AI로 만든 예시 그림이에요.

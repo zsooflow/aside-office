@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Aside Office - Aside 작업 기록을 사무실 화면으로 보여주는 작은 서버.
+"""Aside Agent Office (AI 직원 사무실) - Aside 작업 기록을 사무실 화면으로 보여주는 작은 서버.
 
 Aside가 이 Mac에 저장하는 작업 기록(state.db, messages.jsonl)을 '읽기 전용'으로 열어서
 /api/state 로 방(프로젝트) · 직원(작업) · 지금 하는 단계 · 대화를 JSON으로 내보냅니다.
@@ -29,11 +29,6 @@ DEFAULT_CFG = {
     "send_link": "",        # 지시 보내기 버튼 링크 (예: 텔레그램 봇 t.me/...)
     "allow_send": True,      # 화면에서 직원에게 지시 보내기 (Aside CLI 공식 명령 사용)
     "aside_cli": "$HOME/.aside/cli/Aside CLI.app/Contents/MacOS/aside",
-    "team_rules": [          # 작업 제목 → 팀 이름
-        ["밈|크리스마스", "밈팀"], ["드라마", "드라마팀"], ["시트콤", "시트콤팀"],
-        ["레퍼런스|쇼츠", "레퍼런스팀"], ["덱|Figma|피그마", "덱팀"], ["사무실|대시보드", "사무실팀"],
-        ["텔레그램|비서|건기식", "비서"]
-    ]
 }
 
 def load_cfg():
@@ -44,15 +39,48 @@ def load_cfg():
         cfg["access_key"] = secrets.token_urlsafe(9)
         json.dump(cfg, open(CFG_PATH, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
     cfg["aside_dir"] = os.path.expanduser(cfg["aside_dir"])
+    if os.environ.get("OFFICE_PORT"):
+        cfg["port"] = int(os.environ["OFFICE_PORT"])
     return cfg
 
 CFG = load_cfg()
 
-def team_of(title, is_root):
-    for pat, name in CFG["team_rules"]:
-        if re.search(pat, title or ""):
-            return name
-    return "팀장" if is_root else (title or "직원")[:6]
+TEAMS_PATH = os.path.join(HERE, "teams.json")
+TEAMS_EXAMPLE = os.path.join(HERE, "teams.example.json")
+TAG_RE = re.compile(r"^\s*\[([^\]]{1,20})\]\s*(.*)$")
+
+def load_teams():
+    """팀 이름·팀장 이름·직원 모습은 사람이 teams.json에서 정해요. AI가 지어내지 않아요."""
+    for p in (TEAMS_PATH, TEAMS_EXAMPLE):
+        if os.path.exists(p):
+            try:
+                return json.load(open(p, encoding="utf-8"))
+            except Exception:
+                pass
+    return {}
+
+def split_tag(title):
+    """'[드라마팀] 사극 1화' → ('드라마팀', '사극 1화'). 형식이 아니면 (None, 제목)."""
+    m = TAG_RE.match(title or "")
+    if m:
+        return m.group(1).strip(), (m.group(2).strip() or m.group(1).strip())
+    return None, (title or "작업").strip()
+
+def lead_cfg(T, pid):
+    base = dict(T.get("lead") or {})
+    base.update(((T.get("rooms") or {}).get(pid) or {}).get("lead") or {})
+    base.setdefault("name", "팀장")
+    return base
+
+def look_of(T, team, task, is_lead, pid):
+    """직원 모습: emoji / image / color. teams.json의 lead, teams, members 순서로 덮어써요."""
+    look = {}
+    if is_lead:
+        look.update(lead_cfg(T, pid))
+    elif team:
+        look.update((T.get("teams") or {}).get(team) or {})
+    look.update((T.get("members") or {}).get(task) or {})
+    return {"emoji": look.get("emoji", ""), "image": look.get("image", ""), "color": look.get("color", "")}
 
 CLEAN_RES = [
     (re.compile(r"<recalled_memories>[\s\S]*?</recalled_memories>"), ""),
@@ -164,15 +192,20 @@ def build_state():
             continue
         roots = [r for r in sess if not r["parent_id"]]
         kids = [r for r in sess if r["parent_id"]]
+        T = load_teams()
+        known = set((T.get("teams") or {}).keys())
+        lc = lead_cfg(T, pid)
         agents, comments, older = [], [], 0
         latest = {}
-        for r in sorted(roots, key=lambda x: -x["updated_at"]):
-            name = team_of(r["title"], True)
-            if name in latest or name in [a["name"] for a in agents]:
-                name = re.split(r"[ ·:,(]", (r["title"] or "직원").strip())[0][:10] or "직원"
+        roots_sorted = sorted(roots, key=lambda x: -x["updated_at"])
+        for i, r in enumerate(roots_sorted):
+            # 팀장 = 프로젝트 안의 채팅 하나. 이름은 teams.json의 lead.name (기본 '팀장')
+            name = lc["name"] if len(roots_sorted) == 1 or i == 0 else f"{lc['name']} {i + 1}"
             msgs = tail_messages(r["id"], (r["created_at"] - 5) * 1000)
             running = r["status"] == "running"
-            agents.append({"id": r["id"], "name": "팀장" if name == "팀장" else name, "team": short_title(r["title"]), "teamId": r["id"], "model": model_of(r), "role": r["title"], "lead": True,
+            agents.append({"id": r["id"], "name": name, "team": short_title(r["title"], 18), "teamId": r["id"],
+                           "tag": None, "model": model_of(r), "role": r["title"], "lead": True,
+                           "look": look_of(T, None, r["title"], True, pid),
                            "status": "run" if running else ("done" if now - r["updated_at"] < 6 * 3600 else "idle"),
                            "now": now_doing(msgs, running), "updated": int(r["updated_at"] * 1000), "pct": None})
             for m in msgs[-80:]:
@@ -181,34 +214,41 @@ def build_state():
                     comments.append({"ts": m["timestamp"], "from": "대표님", "to": name, "text": clean(tx, 160)})
                 elif m["role"] == "assistant" and len(tx.strip()) > 15:
                     comments.append({"ts": m["timestamp"], "from": name, "to": "대표님", "text": clean(tx, 150)})
-        for k in kids:
-            team = team_of(k["title"], False)
-            if team in latest and latest[team]["updated"] > k["updated_at"] * 1000:
+        for k in sorted(kids, key=lambda x: -x["updated_at"]):
+            # 팀원 = 채팅이 맡긴 하위 작업. 제목이 '[팀명] 작업명'이면 그 팀, 아니면 '팀 미지정'
+            tag, task = split_tag(k["title"])
+            key = (k["parent_id"], tag) if tag else (k["parent_id"], "#" + k["id"])
+            if key in latest:          # 같은 팀은 가장 최근 작업 한 명만 자리에 앉혀요
                 older += 1
                 continue
-            if team in latest:
+            if not tag and sum(1 for x in latest if x[0] == k["parent_id"] and x[1].startswith("#")) >= 6:
                 older += 1
+                continue
             msgs = tail_messages(k["id"], (k["created_at"] - 5) * 1000)
             running = k["status"] == "running"
             parent = next((a for a in agents if a["id"] == k["parent_id"]), None)
-            pname_ = parent["name"] if parent else "팀장"
-            latest[team] = {"id": k["id"], "name": short_title(k["title"], 12), "team": parent["team"] if parent else "", "teamId": k["parent_id"], "model": model_of(k), "role": k["title"], "lead": False,
-                            "status": "run" if running else "done", "now": now_doing(msgs, running),
-                            "updated": int(k["updated_at"] * 1000), "pct": None if running else 100}
+            pname_ = parent["name"] if parent else lc["name"]
+            who = tag or short_title(task, 12)
+            latest[key] = {"id": k["id"], "name": short_title(task, 14), "team": parent["team"] if parent else "",
+                           "teamId": k["parent_id"], "tag": tag or "팀 미지정", "tagKnown": bool(tag and tag in known),
+                           "model": model_of(k), "role": k["title"], "lead": False,
+                           "look": look_of(T, tag, task, False, pid),
+                           "status": "run" if running else "done", "now": now_doing(msgs, running),
+                           "updated": int(k["updated_at"] * 1000), "pct": None if running else 100}
             first = True
             for m in msgs[-60:]:
                 tx = text_of(m)
                 if m["role"] == "user":
                     if first:
                         q = first_quote(tx)
-                        txt = f"{k['title']} 맡아줘." + (f' 대표님 말씀: "{q}"' if q else "")
+                        txt = f"{task} 맡아줘." + (f' 대표님 말씀: "{q}"' if q else "")
                         first = False
                     else:
                         txt = clean(tx, 150)
                     if re.search(r"[가-힣]", txt):
-                        comments.append({"ts": m["timestamp"], "from": pname_, "to": team, "text": txt})
+                        comments.append({"ts": m["timestamp"], "from": pname_, "to": who, "text": txt})
                 elif m["role"] == "assistant" and len(tx.strip()) > 15 and re.search(r"[가-힣]", tx):
-                    comments.append({"ts": m["timestamp"], "from": team, "to": pname_, "text": clean(tx, 150)})
+                    comments.append({"ts": m["timestamp"], "from": who, "to": pname_, "text": clean(tx, 150)})
         agents += list(latest.values())
         agents.sort(key=lambda a: (not a["lead"], a["status"] != "run", -a["updated"]))
         for i, a in enumerate(agents):
@@ -217,7 +257,8 @@ def build_state():
         rooms.append({"id": pid, "name": pname, "agents": agents, "comments": comments[-CFG["max_comments"]:], "older": older})
     rooms.sort(key=lambda r: -max([a["updated"] for a in r["agents"]] or [0]))
     db.close()
-    return {"syncedAt": int(now * 1000), "rooms": rooms, "theme": CFG["theme"], "sendLink": CFG["send_link"], "canSend": bool(CFG.get("allow_send"))}
+    T = load_teams()
+    return {"syncedAt": int(now * 1000), "rooms": rooms, "theme": CFG["theme"], "avatarStyle": T.get("avatar_style", "initial"), "sendLink": CFG["send_link"], "canSend": bool(CFG.get("allow_send"))}
 
 
 def send_to_session(sid, mode, text):
@@ -270,6 +311,18 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as e:
                 self.send_response(500); self.end_headers(); self.wfile.write(str(e).encode())
             return
+        if u.path == "/themes/list.json":
+            items = []
+            for d in sorted(os.listdir(os.path.join(WEB, "themes"))):
+                tp = os.path.join(WEB, "themes", d, "theme.json")
+                if os.path.isfile(tp):
+                    try:
+                        items.append({"id": d, "name": json.load(open(tp, encoding="utf-8")).get("name", d)})
+                    except Exception:
+                        pass
+            body = json.dumps(items, ensure_ascii=False).encode()
+            self.send_response(200); self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(body); return
         if u.path in ("/", "/index.html") and "key=" in (u.query or ""):
             self.send_response(302)
             self.send_header("Set-Cookie", f"key={CFG['access_key']}; Path=/; Max-Age=2592000; SameSite=Lax")
@@ -301,6 +354,6 @@ def lan_ip():
 
 if __name__ == "__main__":
     srv = ThreadingHTTPServer((CFG["host"], CFG["port"]), Handler)
-    print(f"Aside 사무실: http://localhost:{CFG['port']}")
+    print(f"Aside Agent Office (AI 직원 사무실): http://localhost:{CFG['port']}")
     print(f"폰(같은 와이파이): http://{lan_ip()}:{CFG['port']}/?key={CFG['access_key']}")
     srv.serve_forever()

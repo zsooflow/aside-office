@@ -20,12 +20,18 @@
      "seat": 0,
      "teamId": "demo0",
      "team": "달빛랩 연말 캠페인",
-     "model": "Opus 5.5"
+     "model": "Opus 5.5",
+     "tag": null,
+     "look": {
+      "emoji": "🧑‍💼",
+      "image": "avatars/lead.png",
+      "color": "#ffd66b"
+     }
     },
     {
      "id": "demo1",
      "name": "크리스마스 밈 영상",
-     "role": "크리스마스 밈 영상",
+     "role": "[밈팀] 크리스마스 밈 영상",
      "lead": false,
      "status": "run",
      "now": "트렌드 사이트에서 템플릿 찾기",
@@ -34,12 +40,19 @@
      "seat": 1,
      "teamId": "demo0",
      "team": "달빛랩 연말 캠페인",
-     "model": "Sonnet 5"
+     "model": "Sonnet 5",
+     "tag": "밈팀",
+     "tagKnown": true,
+     "look": {
+      "emoji": "🎄",
+      "image": "avatars/meme.png",
+      "color": "#ff9a8c"
+     }
     },
     {
      "id": "demo2",
      "name": "사극 숏드라마 1화",
-     "role": "사극 마법학교 숏드라마 1화",
+     "role": "[드라마팀] 사극 마법학교 숏드라마 1화",
      "lead": false,
      "status": "run",
      "now": "3번 장면 생성 기다리는 중",
@@ -48,12 +61,19 @@
      "seat": 2,
      "teamId": "demo0",
      "team": "달빛랩 연말 캠페인",
-     "model": "Sonnet 5"
+     "model": "Sonnet 5",
+     "tag": "드라마팀",
+     "tagKnown": true,
+     "look": {
+      "emoji": "🎬",
+      "image": "avatars/drama.png",
+      "color": "#8fd0ff"
+     }
     },
     {
      "id": "demo3",
      "name": "옛날 시트콤 1편",
-     "role": "옛날 시트콤 1편",
+     "role": "[시트콤팀] 옛날 시트콤 1편",
      "lead": false,
      "status": "run",
      "now": "대사 들리는지 확인",
@@ -62,12 +82,19 @@
      "seat": 3,
      "teamId": "demo0",
      "team": "달빛랩 연말 캠페인",
-     "model": "Sonnet 5"
+     "model": "Sonnet 5",
+     "tag": "시트콤팀",
+     "tagKnown": true,
+     "look": {
+      "emoji": "📺",
+      "image": "avatars/sitcom.png",
+      "color": "#c2b3ff"
+     }
     },
     {
      "id": "demo4",
      "name": "인스타 광고 초안",
-     "role": "인스타 광고 초안",
+     "role": "[광고팀] 인스타 광고 초안",
      "lead": false,
      "status": "run",
      "now": "캡션·타겟·예산 초안 작성",
@@ -76,12 +103,19 @@
      "seat": 4,
      "teamId": "demo0",
      "team": "달빛랩 연말 캠페인",
-     "model": "Sonnet 5"
+     "model": "Sonnet 5",
+     "tag": "광고팀",
+     "tagKnown": true,
+     "look": {
+      "emoji": "📣",
+      "image": "",
+      "color": "#7fe0b0"
+     }
     },
     {
      "id": "demo5",
      "name": "메시지 전달",
-     "role": "대표님 메시지 전달",
+     "role": "[비서] 대표님 메시지 전달",
      "lead": false,
      "status": "done",
      "now": "대기 중",
@@ -90,7 +124,14 @@
      "seat": 5,
      "teamId": "demo0",
      "team": "달빛랩 연말 캠페인",
-     "model": "Sonnet 5"
+     "model": "Sonnet 5",
+     "tag": "비서",
+     "tagKnown": true,
+     "look": {
+      "emoji": "📨",
+      "image": "",
+      "color": "#f7a8d8"
+     }
     }
    ],
    "comments": [
@@ -167,12 +208,18 @@
      "seat": 0,
      "teamId": "demo0",
      "team": "블로그 운영",
-     "model": "Opus 5.5"
+     "model": "Opus 5.5",
+     "tag": null,
+     "look": {
+      "emoji": "🧑‍💼",
+      "image": "avatars/lead.png",
+      "color": "#ffd66b"
+     }
     },
     {
      "id": "demo1",
      "name": "신제품 소개 글",
-     "role": "신제품 소개 글",
+     "role": "[글쓰기팀] 신제품 소개 글",
      "lead": false,
      "status": "done",
      "now": "예약 발행 완료",
@@ -181,7 +228,35 @@
      "seat": 1,
      "teamId": "demo0",
      "team": "블로그 운영",
-     "model": "Sonnet 5"
+     "model": "Sonnet 5",
+     "tag": "글쓰기팀",
+     "tagKnown": true,
+     "look": {
+      "emoji": "✍️",
+      "image": "",
+      "color": "#ffb86b"
+     }
+    },
+    {
+     "id": "demo2",
+     "name": "주간 키워드 정리",
+     "role": "주간 키워드 정리",
+     "lead": false,
+     "status": "done",
+     "now": "이번 주 검색어 10개 정리 완료",
+     "updated": 1795869876344,
+     "pct": 100,
+     "seat": 2,
+     "teamId": "demo0",
+     "team": "블로그 운영",
+     "model": "Sonnet 5",
+     "tag": "팀 미지정",
+     "tagKnown": false,
+     "look": {
+      "emoji": "",
+      "image": "",
+      "color": ""
+     }
     }
    ],
    "comments": [
@@ -196,8 +271,15 @@
      "from": "글쓰기팀",
      "to": "팀장",
      "text": "2개 예약 발행했어요. 화요일, 목요일 오전 9시"
+    },
+    {
+     "ts": 1795869936344,
+     "from": "주간 키워드 정리",
+     "to": "팀장",
+     "text": "이름에 [팀명]이 없어서 팀 미지정으로 보여요. 이번 주 검색어 10개 정리했어요"
     }
    ]
   }
- ]
+ ],
+ "avatarStyle": "emoji"
 }

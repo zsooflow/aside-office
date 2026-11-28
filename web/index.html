@@ -2,7 +2,7 @@
 <html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#10142e">
-<title>Aside 사무실</title>
+<title>Aside Agent Office · AI 직원 사무실</title>
 <style>
 @font-face{font-family:P;src:url(fonts/Pretendard-Medium.ttf);font-weight:500}
 @font-face{font-family:P;src:url(fonts/Pretendard-Bold.ttf);font-weight:700}
@@ -22,6 +22,10 @@ aside{border-right:1px solid var(--line);padding:18px 14px;display:flex;flex-dir
 .room .n{font-size:11px;color:var(--sub);display:flex;align-items:center;gap:5px}
 .room .n i{width:7px;height:7px;border-radius:50%;background:var(--run);box-shadow:0 0 8px var(--run)}.room .n i.off{background:#4a5078;box-shadow:none}
 .toggle{display:flex;align-items:center;gap:8px;font-size:12px;color:#cfd3ea;cursor:pointer;padding:4px 6px}.toggle input{accent-color:var(--accent)}
+.pick{display:flex;flex-direction:column;gap:5px;font-size:11px;color:var(--sub);font-weight:700;padding:0 6px}.pick select{font:700 13px P,sans-serif;padding:7px 8px;border-radius:9px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.av img{width:100%;height:100%;object-fit:cover;border-radius:inherit}.av.em{background:rgba(255,255,255,.08)!important;font-size:16px}
+.plate .t .pa{flex:none;width:18px;height:18px;border-radius:5px;display:grid;place-items:center;font-size:11px;color:#141833;overflow:hidden}.plate .t .pa img{width:100%;height:100%;object-fit:cover}
+.tg{display:inline-block;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:6px;background:rgba(255,255,255,.1);color:var(--ink);margin-right:4px}.tg.none{background:transparent;border:1px dashed rgba(255,255,255,.25);color:var(--sub)}
 .send{display:block;text-align:center;text-decoration:none;font-weight:700;font-size:13px;padding:10px;border-radius:10px;background:var(--accent);color:#1a1d33}
 .foot{margin-top:auto;font-size:11px;color:var(--sub);line-height:1.5}
 main{display:grid;grid-template-rows:auto minmax(0,1fr) 34%;min-height:0}
@@ -31,8 +35,9 @@ header .st{font-size:13px;color:var(--sub)}header .st b{color:var(--run)}
 header .sync{margin-left:auto;font-size:12px;color:var(--sub)}
 .mid{display:grid;grid-template-columns:auto 1fr;gap:16px;padding:0 22px;min-height:0}
 .stage{position:relative;height:100%;max-width:62vw;border-radius:16px;overflow:hidden;background:rgba(0,0,0,.25)}
-.stage img{position:absolute;inset:0;width:100%;height:100%}
-.stage.px img{image-rendering:pixelated}
+.stage>#bg{position:absolute;inset:0;width:100%;height:100%}
+.stage.px>#bg{image-rendering:pixelated}
+.av img,.pa img{image-rendering:pixelated;display:block}
 .plate{position:absolute;transform:translate(-50%,-100%);width:clamp(118px,15vh,168px);background:rgba(14,18,42,.92);border:1px solid rgba(255,255,255,.14);border-radius:9px;padding:6px 8px 7px;box-shadow:0 6px 16px rgba(0,0,0,.35)}
 .plate:after{content:"";position:absolute;left:50%;bottom:-6px;transform:translateX(-50%) rotate(45deg);width:9px;height:9px;background:inherit;border-right:1px solid rgba(255,255,255,.14);border-bottom:1px solid rgba(255,255,255,.14)}
 .plate .t{display:flex;align-items:center;gap:5px;font-weight:800;font-size:11.5px;white-space:nowrap}
@@ -93,9 +98,10 @@ header .sync{margin-left:auto;font-size:12px;color:var(--sub)}
 <body>
 <div class="app">
 <aside>
-  <div class="brand">Aside <em>사무실</em><small>프로젝트마다 방, 작업마다 직원</small></div>
+  <div class="brand">Aside <em>Agent Office</em><small>AI 직원 사무실 · 방=프로젝트, 팀=채팅</small></div>
   <div class="rooms" id="rooms"></div>
   <label class="toggle"><input type="checkbox" id="lesson"> 수업 모드 (이 방만 보이기)</label>
+  <label class="pick">사무실 테마<select id="themeSel"></select></label>
   <a class="send" id="send" style="display:none" target="_blank">지시 보내기</a>
   <div class="foot">작업 기록을 5초마다 다시 읽어요.<br>Aside 데이터는 읽기만 해요.</div>
 </aside>
@@ -118,26 +124,47 @@ lesson.onchange=()=>{localStorage.setItem('lesson',lesson.checked?'1':'0');rende
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const ago=ts=>{const m=Math.round((Date.now()-ts)/60000);return m<1?'방금':m<60?m+'분 전':m<1440?Math.round(m/60)+'시간 전':Math.round(m/1440)+'일 전'};
 const hm=ts=>{const d=new Date(ts);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+let themeLink=null;
 async function loadTheme(name){
-  const base='themes/'+name+'/';const t=await (await fetch(base+'theme.json')).json();t.base=base;T=t;
+  const base='themes/'+name+'/';let t;
+  try{t=await (await fetch(base+'theme.json',{cache:'no-store'})).json();}catch(e){if(name!=='pixel')return loadTheme('pixel');return}
+  t.base=base;T=t;T.id=name;
   for(const [k,v] of Object.entries(t.colors||{}))document.documentElement.style.setProperty('--'+k,v);
   const st=document.getElementById('stage');st.classList.toggle('px',!!t.pixelated);st.style.aspectRatio=t.size[0]+'/'+t.size[1];
-  document.getElementById('bg').src=base+t.background;
-  if(t.css){const l=document.createElement('link');l.rel='stylesheet';l.href=base+t.css;document.head.appendChild(l)}
+  const bg=document.getElementById('bg');bg.src=base+t.background;bg.style.filter=t.filter||'';
+  if(themeLink){themeLink.remove();themeLink=null}
+  if(t.css){themeLink=document.createElement('link');themeLink.rel='stylesheet';themeLink.href=base+t.css;document.head.appendChild(themeLink)}
+  document.querySelector('meta[name=theme-color]').content=(t.colors&&t.colors.bg)||'#10142e';
+}
+async function loadThemeList(){
+  const sel=document.getElementById('themeSel');let list=[];
+  try{list=await (await fetch('themes/list.json',{cache:'no-store'})).json();}catch(e){}
+  if(!list.length)list=[{id:'pixel',name:'픽셀 사무실'}];
+  sel.innerHTML=list.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
+  sel.value=T?T.id:'pixel';
+  sel.onchange=async()=>{localStorage.setItem('theme',sel.value);await loadTheme(sel.value);render()};
 }
 async function load(){
   try{const r=await fetch('api/state',{cache:'no-store'});if(!r.ok)throw 0;D=await r.json();}
   catch(e){const r=await fetch('demo-data.json',{cache:'no-store'});D=await r.json();const sh=Date.now()-D.syncedAt;D.rooms.forEach(r=>{r.agents.forEach(a=>a.updated+=sh);r.comments.forEach(c=>c.ts+=sh)});D.syncedAt=Date.now();document.getElementById('demo').style.display='block';}
-  if(!T)await loadTheme(qs.get('theme')||D.theme||'pixel');
+  if(!T){await loadTheme(qs.get('theme')||localStorage.getItem('theme')||D.theme||'pixel');loadThemeList();}
   if(D.sendLink){const s=document.getElementById('send');s.href=D.sendLink;s.style.display='block'}
   render();
 }
-function colorOf(room,name){if(name==='대표님')return 'var(--boss)';const a=room.agents.find(x=>x.name===name);return a?a.color:'#cfd3ea'}
+function findAg(room,name){return room.agents.find(x=>x.name===name)||room.agents.find(x=>x.tag===name)}
+function colorOf(room,name){if(name==='대표님')return 'var(--boss)';const a=findAg(room,name);return a?a.color:'#cfd3ea'}
+function avIn(a,fallback){const st=D.avatarStyle||'initial',lk=(a&&a.look)||{};
+  if(st==='image'&&lk.image)return `<img src="${esc(lk.image)}" alt="">`;
+  if((st==='emoji'||st==='image')&&lk.emoji)return esc(lk.emoji);
+  return esc((a?a.name:fallback||'?').slice(0,1))}
+function avBox(a,cls,fallback){const st=D.avatarStyle||'initial',lk=(a&&a.look)||{};const isEm=(st==='emoji'||st==='image')&&lk.emoji&&!(st==='image'&&lk.image);
+  return `<div class="av ${cls||''}" style="background:${a?a.color:'#cfd3ea'};${isEm?'box-shadow:inset 0 0 0 2px '+(a?a.color:'#ccc'):''}">${avIn(a,fallback)}</div>`}
+const tagHtml=a=>a.lead?'<span class="tg">팀장</span>':`<span class="tg ${a.tag==='팀 미지정'?'none':''}">${esc(a.tag||'팀 미지정')}</span>`;
 function render(){
   if(!D.rooms.length){document.getElementById('rname').textContent='최근 작업이 없어요';return}
   if(!D.rooms.find(r=>r.id===cur))cur=D.rooms[0].id;
   const pal=(T&&T.palette)||['#ffd66b','#ff9a8c','#8fd0ff','#c2b3ff','#7fe0b0'];
-  D.rooms.forEach(r=>r.agents.forEach((a,i)=>{a.color=a.lead?pal[0]:pal[1+((i-1)%(pal.length-1)+(pal.length-1))%(pal.length-1)]}));
+  D.rooms.forEach(r=>r.agents.forEach((a,i)=>{a.color=(a.look&&a.look.color)||(a.lead?pal[0]:pal[1+((i-1)%(pal.length-1)+(pal.length-1))%(pal.length-1)])}));
   const vis=lesson.checked?D.rooms.filter(r=>r.id===cur):D.rooms;
   const rooms=document.getElementById('rooms');
   rooms.innerHTML='<div class="rl">방 (프로젝트)</div>'+vis.map(r=>{const run=r.agents.filter(a=>a.status==='run').length;return `<div class="room ${r.id===cur?'on':''}" data-id="${esc(r.id)}">${esc(r.name)}<span class="n"><i class="${run?'':'off'}"></i>${run?run+'명 일하는 중':r.agents.length+'명'}</span></div>`}).join('');
@@ -150,13 +177,13 @@ function render(){
   const stage=document.getElementById('stage');stage.querySelectorAll('.plate').forEach(e=>e.remove());
   const seats=(T&&T.seats)||[];
   r.agents.forEach(a=>{if(a.seat==null||!seats[a.seat])return;const [x,y]=seats[a.seat];const p=document.createElement('div');p.className='plate '+a.status;p.style.left=x+'%';p.style.top=y+'%';
-    p.onclick=()=>openSheet(a);p.innerHTML=`<div class="t"><i></i>${esc(a.name)}</div><div class="r">${a.lead?'팀장 · ':''}${esc(a.model||'')}</div><div class="w">${esc(a.now)}</div>${a.pct!=null?`<div class="b"><span style="width:${a.pct}%"></span></div>`:''}`;stage.appendChild(p)});
+    p.onclick=()=>openSheet(a);p.innerHTML=`<div class="t"><i></i><span class="pa" style="background:${a.color}">${avIn(a)}</span>${esc(a.name)}</div><div class="r">${a.lead?'팀장':esc(a.tag||'팀 미지정')} · ${esc(a.model||'')}</div><div class="w">${esc(a.now)}</div>${a.pct!=null?`<div class="b"><span style="width:${a.pct}%"></span></div>`:''}`;stage.appendChild(p)});
   const teams={};r.agents.forEach(a=>{(teams[a.teamId||a.id]=teams[a.teamId||a.id]||[]).push(a)});
   const order=r.agents.filter(a=>a.lead).map(a=>a.id);
-  document.getElementById('roster').innerHTML=order.map(tid=>{const lead=r.agents.find(a=>a.id===tid);const mem=(teams[tid]||[]).filter(a=>a.id!==tid);return `<div class="rh">팀 · ${esc(lead.team||lead.role)} <span style="font-weight:500">(팀원 ${mem.length}명)</span></div>`+[lead,...mem].map(a=>`<div class="ag ${a.status}" data-id="${a.id}"><div class="av" style="background:${a.color}">${esc(a.name.slice(0,1))}</div><div><div class="nm">${esc(a.name)} <span>${a.lead?'팀장':'팀원'} · ${esc(a.model||'')}</span></div><div class="ds">${esc(a.now)}</div></div><div class="tm">${a.status==='run'?'<b>일하는 중</b>':a.status==='done'?'끝남':'쉬는 중'}${ago(a.updated)}</div></div>`).join('')}).join('');
+  document.getElementById('roster').innerHTML=order.map(tid=>{const lead=r.agents.find(a=>a.id===tid);const mem=(teams[tid]||[]).filter(a=>a.id!==tid);return `<div class="rh">채팅 · ${esc(lead.team||lead.role)} <span style="font-weight:500">(팀장 1명 · 팀원 ${mem.length}명)</span></div>`+[lead,...mem].map(a=>`<div class="ag ${a.status}" data-id="${a.id}">${avBox(a)}<div><div class="nm">${esc(a.name)} <span>${tagHtml(a)}${esc(a.model||'')}</span></div><div class="ds">${esc(a.now)}</div></div><div class="tm">${a.status==='run'?'<b>일하는 중</b>':a.status==='done'?'끝남':'쉬는 중'}${ago(a.updated)}</div></div>`).join('')}).join('');
   document.querySelectorAll('#roster .ag').forEach(el=>el.onclick=()=>openSheet(r.agents.find(a=>a.id===el.dataset.id)));
   const f=document.getElementById('feed');
-  f.innerHTML=(r.comments||[]).length?r.comments.slice().reverse().map(c=>`<div class="c ${c.from==='대표님'?'boss':''}"><div class="av" style="background:${colorOf(r,c.from)}">${esc(c.from.slice(0,1))}</div><div><div class="hd">${esc(c.from)} <em>→ ${esc(c.to)}</em><span>${hm(c.ts)}</span></div><div class="tx">${esc(c.text)}</div></div></div>`).join(''):'<div class="empty">아직 대화가 없어요.</div>';
+  f.innerHTML=(r.comments||[]).length?r.comments.slice().reverse().map(c=>`<div class="c ${c.from==='대표님'?'boss':''}">${c.from==='대표님'?`<div class="av" style="background:var(--boss)">대</div>`:avBox(findAg(r,c.from),'',c.from)}<div><div class="hd">${esc(c.from)} <em>→ ${esc(c.to)}</em><span>${hm(c.ts)}</span></div><div class="tx">${esc(c.text)}</div></div></div>`).join(''):'<div class="empty">아직 대화가 없어요.</div>';
 }
 
 let target=null;
