@@ -1,6 +1,6 @@
-# Aside Agent Office (AI 직원 사무실)
+# Aside Agent Office (나만의 작은 Aside 작업실)
 
-Aside에서 돌아가는 AI 작업들을 **AI 직원 사무실처럼** 보여주는 대시보드예요.
+Aside에서 돌아가는 AI 작업들을 **나만의 작은 Aside 작업실처럼** 보여주는 대시보드예요.
 
 ![Aside Agent Office](docs/screenshot.png)
 
