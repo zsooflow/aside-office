@@ -1,8 +1,13 @@
-# Aside Agent Office (나만의 작은 Aside 작업실)
+# Aside Office (나만의 작은 Aside 작업실)
 
-Aside에서 돌아가는 AI 작업들을 **나만의 작은 Aside 작업실처럼** 보여주는 대시보드예요.
+> **대표님 바로 쓰는 법 (Mac 터미널에 한 줄씩)**
+> 1. 다운로드: `git clone https://github.com/zsooflow/aside-office.git` (또는 위 초록 **Code** 버튼 → Download ZIP)
+> 2. 실행: `cd aside-office && python3 server.py` (ZIP으로 받았으면 `cd ~/Downloads/aside-office-main && python3 server.py`)
+> 3. 열기: 브라우저에서 http://localhost:8686 (폰은 터미널에 찍힌 주소)
 
-![Aside Agent Office](docs/screenshot.png)
+Aside에서 돌아가는 AI 작업들을 **작은 사무실처럼** 보여주는 대시보드예요.
+
+![Aside Office](docs/screenshot.png)
 
 - **방 = 프로젝트**: Aside 프로젝트마다 방이 하나씩 생겨요.
 - **팀장 = 채팅**: 프로젝트 안의 채팅 하나가 팀장 한 명이에요. 채팅이 여러 개면 팀장도 여러 명(팀장, 팀장 2)이에요.
@@ -16,7 +21,7 @@ Aside에서 돌아가는 AI 작업들을 **나만의 작은 Aside 작업실처�
   - 쉬는 중: **깨워서 시키기**
 - **꾸미기**: 사무실 테마와 직원 모습(첫 글자·이모지·그림)을 바꿀 수 있어요. ([꾸미기 프롬프트](docs/guide/꾸미기_프롬프트.md))
 
-예시 화면 먼저 보기: https://zsooflow.github.io/aside-agent-office/ (예시 데이터)
+예시 화면 먼저 보기: https://zsooflow.github.io/aside-office/ (예시 데이터)
 
 ## 어떻게 동작해요
 
@@ -33,8 +38,8 @@ Aside 작업 기록 (읽기만) ──> server.py ──> /api/state (JSON) ─�
 준비물: Aside를 쓰는 Mac, Python 3 (기본 설치된 것으로 충분, 추가 설치 없음)
 
 ```bash
-git clone https://github.com/zsooflow/aside-agent-office.git
-cd aside-agent-office
+git clone https://github.com/zsooflow/aside-office.git
+cd aside-office
 cp teams.example.json teams.json   # 팀 이름 정하기 (안 해도 예시로 돌아가요)
 python3 server.py
 ```
@@ -45,7 +50,7 @@ python3 server.py
 - 밖에서도 보려면 Tailscale 같은 개인 네트워크를 쓰세요. 공개 인터넷에 그대로 열지 마세요.
 
 Aside에게 맡겨도 돼요:
-> github.com/zsooflow/aside-agent-office 받아서 내 Mac에서 켜고, 폰으로 볼 주소 알려줘
+> github.com/zsooflow/aside-office 받아서 내 Mac에서 켜고, 폰으로 볼 주소 알려줘
 
 ## 설정 (config.json)
 
@@ -106,7 +111,7 @@ web/themes/pixel/
 - 선택: `filter`(그림 색 바꾸기, CSS filter), `css`(화면 스타일 덮어쓰기). 예시 `web/themes/cafe/`는 기존 그림 색만 바꾼 무료 테마예요.
 
 Aside에게 이렇게 시키면 돼요:
-> "aside-agent-office에 새 테마 만들어줘. 우리 가게 느낌의 사무실 그림을 그리고, 직원 6명 자리 좌표를 theme.json에 맞춰 넣어줘. 색은 우리 브랜드 색으로."
+> "aside-office에 새 테마 만들어줘. 우리 가게 느낌의 사무실 그림을 그리고, 직원 6명 자리 좌표를 theme.json에 맞춰 넣어줘. 색은 우리 브랜드 색으로."
 
 ## 개인정보
 

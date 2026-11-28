@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Aside Agent Office (AI 직원 사무실) - Aside 작업 기록을 사무실 화면으로 보여주는 작은 서버.
+"""Aside Office (나만의 작은 Aside 작업실) - Aside 작업 기록을 사무실 화면으로 보여주는 작은 서버.
 
 Aside가 이 Mac에 저장하는 작업 기록(state.db, messages.jsonl)을 '읽기 전용'으로 열어서
 /api/state 로 방(프로젝트) · 직원(작업) · 지금 하는 단계 · 대화를 JSON으로 내보냅니다.
@@ -354,6 +354,6 @@ def lan_ip():
 
 if __name__ == "__main__":
     srv = ThreadingHTTPServer((CFG["host"], CFG["port"]), Handler)
-    print(f"Aside Agent Office (AI 직원 사무실): http://localhost:{CFG['port']}")
+    print(f"Aside Office (나만의 작은 Aside 작업실): http://localhost:{CFG['port']}")
     print(f"폰(같은 와이파이): http://{lan_ip()}:{CFG['port']}/?key={CFG['access_key']}")
     srv.serve_forever()
