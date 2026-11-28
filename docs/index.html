@@ -23,7 +23,7 @@ aside{border-right:1px solid var(--line);padding:18px 14px;display:flex;flex-dir
 .room .n i{width:7px;height:7px;border-radius:50%;background:var(--run);box-shadow:0 0 8px var(--run)}.room .n i.off{background:#4a5078;box-shadow:none}
 .toggle{display:flex;align-items:center;gap:8px;font-size:12px;color:#cfd3ea;cursor:pointer;padding:4px 6px}.toggle input{accent-color:var(--accent)}
 .pick{display:flex;flex-direction:column;gap:5px;font-size:11px;color:var(--sub);font-weight:700;padding:0 6px}.pick select{font:700 13px P,sans-serif;padding:7px 8px;border-radius:9px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
-.av img{width:100%;height:100%;object-fit:cover;border-radius:inherit}.av.em{background:rgba(255,255,255,.08)!important;font-size:16px}
+.av img{width:100%;height:100%;object-fit:cover;border-radius:inherit}.ag .av.em{font-size:17px}.c .av.em{font-size:15px}.plate .t .pa.em{font-size:13px}
 .plate .t .pa{flex:none;width:18px;height:18px;border-radius:5px;display:grid;place-items:center;font-size:11px;color:#141833;overflow:hidden}.plate .t .pa img{width:100%;height:100%;object-fit:cover}
 .tg{display:inline-block;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:6px;background:rgba(255,255,255,.1);color:var(--ink);margin-right:4px}.tg.none{background:transparent;border:1px dashed rgba(255,255,255,.25);color:var(--sub)}
 .send{display:block;text-align:center;text-decoration:none;font-weight:700;font-size:13px;padding:10px;border-radius:10px;background:var(--accent);color:#1a1d33}
@@ -158,7 +158,7 @@ function avIn(a,fallback){const st=D.avatarStyle||'initial',lk=(a&&a.look)||{};
   if((st==='emoji'||st==='image')&&lk.emoji)return esc(lk.emoji);
   return esc((a?a.name:fallback||'?').slice(0,1))}
 function avBox(a,cls,fallback){const st=D.avatarStyle||'initial',lk=(a&&a.look)||{};const isEm=(st==='emoji'||st==='image')&&lk.emoji&&!(st==='image'&&lk.image);
-  return `<div class="av ${cls||''}" style="background:${a?a.color:'#cfd3ea'};${isEm?'box-shadow:inset 0 0 0 2px '+(a?a.color:'#ccc'):''}">${avIn(a,fallback)}</div>`}
+  return `<div class="av ${cls||''} ${isEm?'em':''}" style="background:${a?a.color:'#cfd3ea'}">${avIn(a,fallback)}</div>`}
 const tagHtml=a=>a.lead?'<span class="tg">팀장</span>':`<span class="tg ${a.tag==='팀 미지정'?'none':''}">${esc(a.tag||'팀 미지정')}</span>`;
 function render(){
   if(!D.rooms.length){document.getElementById('rname').textContent='최근 작업이 없어요';return}
@@ -177,7 +177,7 @@ function render(){
   const stage=document.getElementById('stage');stage.querySelectorAll('.plate').forEach(e=>e.remove());
   const seats=(T&&T.seats)||[];
   r.agents.forEach(a=>{if(a.seat==null||!seats[a.seat])return;const [x,y]=seats[a.seat];const p=document.createElement('div');p.className='plate '+a.status;p.style.left=x+'%';p.style.top=y+'%';
-    p.onclick=()=>openSheet(a);p.innerHTML=`<div class="t"><i></i><span class="pa" style="background:${a.color}">${avIn(a)}</span>${esc(a.name)}</div><div class="r">${a.lead?'팀장':esc(a.tag||'팀 미지정')} · ${esc(a.model||'')}</div><div class="w">${esc(a.now)}</div>${a.pct!=null?`<div class="b"><span style="width:${a.pct}%"></span></div>`:''}`;stage.appendChild(p)});
+    p.onclick=()=>openSheet(a);p.innerHTML=`<div class="t"><i></i><span class="pa ${(D.avatarStyle==='emoji'||D.avatarStyle==='image')&&a.look&&a.look.emoji&&!(D.avatarStyle==='image'&&a.look.image)?'em':''}" style="background:${a.color}">${avIn(a)}</span>${esc(a.name)}</div><div class="r">${a.lead?'팀장':esc(a.tag||'팀 미지정')} · ${esc(a.model||'')}</div><div class="w">${esc(a.now)}</div>${a.pct!=null?`<div class="b"><span style="width:${a.pct}%"></span></div>`:''}`;stage.appendChild(p)});
   const teams={};r.agents.forEach(a=>{(teams[a.teamId||a.id]=teams[a.teamId||a.id]||[]).push(a)});
   const order=r.agents.filter(a=>a.lead).map(a=>a.id);
   document.getElementById('roster').innerHTML=order.map(tid=>{const lead=r.agents.find(a=>a.id===tid);const mem=(teams[tid]||[]).filter(a=>a.id!==tid);return `<div class="rh">채팅 · ${esc(lead.team||lead.role)} <span style="font-weight:500">(팀장 1명 · 팀원 ${mem.length}명)</span></div>`+[lead,...mem].map(a=>`<div class="ag ${a.status}" data-id="${a.id}">${avBox(a)}<div><div class="nm">${esc(a.name)} <span>${tagHtml(a)}${esc(a.model||'')}</span></div><div class="ds">${esc(a.now)}</div></div><div class="tm">${a.status==='run'?'<b>일하는 중</b>':a.status==='done'?'끝남':'쉬는 중'}${ago(a.updated)}</div></div>`).join('')}).join('');
