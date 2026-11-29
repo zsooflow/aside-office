@@ -235,6 +235,7 @@ header .sync{margin-left:auto;font-size:12px;color:var(--sub)}
   <label class="pick">사무실 테마<select id="themeSel"></select></label>
   <button class="send" id="composeBtn" style="display:none;border:0;cursor:pointer;font-family:P,sans-serif">지시 보내기</button>
   <button class="cbbtn" id="cbBtn">수업 보드 공유 <span id="cbDot"></span></button>
+  <div id="cbNoRoom" style="display:none;margin:-4px 0 2px;padding:5px 8px;border-radius:8px;background:rgba(255,90,90,.16);border:1px solid #ff5a5a;color:#ff8a80;font:700 12px P,sans-serif;text-align:center;cursor:pointer">보여줄 방이 없어요 · 눌러서 고르기</div>
   <button class="cbbtn" id="chatBtn" style="display:none">채팅 <span id="chatUnread" style="display:none;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--run);color:#10142e;font-size:11px;font-weight:800;line-height:18px"></span></button>
   <button class="cbbtn" id="peerBtn" style="display:none">수업 보드 보기</button>
   <button class="cbbtn" id="rmtBtn" style="display:none">내 AI 원격 지시 (동의)</button>
@@ -518,7 +519,7 @@ cpEl('cpGo').onclick=async()=>{const res=cpEl('cpRes');const text=cpEl('cpText')
 let CB=null;
 async function cbLoad(rooms,titles){if(DEMO)return {status:{joined:false,defaultHub:'https://aside-classboard.vercel.app'},preview:{note:'예시 화면이라 실제로 보내지 않아요'},local:true};
   const sv=document.getElementById('cbSite');const q=rooms?`?rooms=${encodeURIComponent(rooms.join(','))}&titles=${titles?'true':'false'}&site=${encodeURIComponent(sv?sv.value.trim():'')}`:'';const r=await fetch('api/classboard'+q,{cache:'no-store'});return r.json()}
-async function cbDot(){try{const j=await cbLoad();const s=j.status||{};const d=$cb('cbDot');d.className=s.joined&&s.enabled?(s.lastError?'err':'on'):'';$cb('peerBtn').style.display=s.joined?'flex':'none';$cb('chatBtn').style.display=s.joined?'flex':'none';$cb('rmtBtn').style.display=s.joined&&j.local?'flex':'none';if(j.local&&s.joined&&s.enabled&&s.showLook!==false)cbSyncLook(false,s)}catch(e){}}
+async function cbDot(){try{const j=await cbLoad();const s=j.status||{};const d=$cb('cbDot');d.className=s.joined&&s.enabled?(s.lastError?'err':'on'):'';$cb('peerBtn').style.display=s.joined?'flex':'none';$cb('cbNoRoom').style.display=s.joined&&!Object.values(s.roomVis||{}).some(v=>v==='teacher'||v==='class')?'block':'none';$cb('chatBtn').style.display=s.joined?'flex':'none';$cb('rmtBtn').style.display=s.joined&&j.local?'flex':'none';if(j.local&&s.joined&&s.enabled&&s.showLook!==false)cbSyncLook(false,s)}catch(e){}}
 /* 꾸민 사무실: 지금 테마 배경(최대 1280px·260KB)과 명찰 그림(96px)을 작게 만들어 허브로. 그림이 같으면 안 올려요. */
 let LOOK_BUSY=false;
 const sha1hex=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-1',new TextEncoder().encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join('');
@@ -550,12 +551,12 @@ async function openCB(){const j=await cbLoad();CB=j;const s=j.status||{};const b
   else if(!s.joined){b.innerHTML=`<label class="f">허브 주소<input type="text" id="cbHub" value="${esc(s.hub||s.defaultHub)}"></label>
     <label class="f">수업 코드 (지수님이 알려 준 6자리)<input type="text" id="cbCode" placeholder="예: K7M2QX" autocapitalize="characters" style="letter-spacing:2px"></label>
     <label class="f">보드에 보일 이름<input type="text" id="cbName" maxlength="20" placeholder="예: 김대표 (달빛랩)"></label>
-    <label class="f">보여줄 방(프로젝트)</label>${cbRoomsHtml(D.rooms.slice(0,1).map(r=>r.id))}
+    <label class="f">보여줄 방(프로젝트) <small style="color:var(--sub)">처음엔 모두 '강사만'으로 보여요(나중에 방마다 바꿀 수 있어요)</small></label>${cbRoomsHtml(cpRooms().slice(0,8).map(r=>r.id))}
     <label class="chk"><input type="checkbox" id="cbT"> 작업 제목도 보이기 (기본은 꺼짐: 팀·상태·모델만)</label>
     <label class="chk"><input type="checkbox" id="cbL" checked> 내 사무실 꾸미기도 보여주기 (배경 그림·색·명찰 그림)</label>
     <label class="f">내 사이트 주소 (선택)<input type="text" id="cbSite" placeholder="https://… (수업에서 만든 공개 사이트, 비워 둬도 돼요)"></label>
     <div class="bt"><button class="main" id="cbJoin">참여하기</button><button id="cbX">닫기</button></div>`;
-    $cb('cbJoin').onclick=()=>cbAct({action:'join',hub:$cb('cbHub').value,code:$cb('cbCode').value,name:$cb('cbName').value,rooms:cbSel(),showTitles:$cb('cbT').checked,site:$cb('cbSite').value.trim(),showLook:$cb('cbL').checked})}
+    $cb('cbJoin').onclick=()=>{if(!cbSel().length){const r=$cb('cbRes');r.className='res bad';r.textContent='보여줄 방을 하나 이상 골라 주세요';return}cbAct({action:'join',hub:$cb('cbHub').value,code:$cb('cbCode').value,name:$cb('cbName').value,rooms:cbSel(),showTitles:$cb('cbT').checked,site:$cb('cbSite').value.trim(),showLook:$cb('cbL').checked})}}
   else{const t=s.lastSent?new Date(s.lastSent).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}):'아직';
     b.innerHTML=`<div class="stat">${s.enabled?'<b style="color:var(--run)">● 공유 중</b>':'<b>○ 꺼 둠</b>'} · 수업 코드 <b>${esc(s.code)}</b> · 이름 <b>${esc(s.name)}</b><br>마지막 전송 ${esc(t)}${s.lastError?'<br><span style="color:var(--boss)">'+esc(s.lastError)+'</span>':''}<br><small style="color:var(--sub)">30초마다 바뀐 것만 보내요(그대로면 2분에 한 번). 7일 지나면 허브에서 자동 삭제.</small></div>
     <label class="f">방마다 공개 범위 (안 보임 · 강사만 · 수업 모두에게) / 작업 제목 / 꾸미기</label>${cbVisHtml(s)}
@@ -575,7 +576,7 @@ async function cbAct(body){const res=$cb('cbRes');
   try{const r=await fetch('api/classboard',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();
     await openCB();$cb('cbRes').className='res '+(j.ok?'ok':'bad');$cb('cbRes').textContent=j.message||'';cbDot()}
   catch(e){res.className='res bad';res.textContent='처리하지 못했어요: '+e.message}}
-$cb('cbBtn').onclick=openCB;$cb('cb').onclick=e=>{if(e.target.id==='cb')$cb('cb').classList.remove('on')};
+$cb('cbBtn').onclick=openCB;$cb('cbNoRoom').onclick=openCB;$cb('cb').onclick=e=>{if(e.target.id==='cb')$cb('cb').classList.remove('on')};
 setTimeout(cbDot,1500);setInterval(cbDot,30000);
 
 /* ---- 수업 메시지(알림 카드)·참여자 보드 ---- */

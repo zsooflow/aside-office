@@ -78,6 +78,10 @@ ok("http 허브 주소는 거절(로컬 시험 주소 빼고)", not classboard.v
 ok("사이트 주소 https만", classboard.valid_site("https://kim.github.io/shop/") and not classboard.valid_site("http://a.com") and not classboard.valid_site('https://a.com/"><script>'))
 ok("허브가 이상한 사이트 주소는 버림", "site" not in local_hub.sanitize_summary({"rooms": [], "site": "javascript:alert(1)"}) and local_hub.sanitize_summary({"rooms": [], "site": "https://a.vercel.app"})["site"] == "https://a.vercel.app")
 st, r = classboard.join(H, code, "사이트대표", [], False, "http://not-https.com"); ok("오피스: http 사이트 주소 거절 400", st == 400)
+st, r = classboard.join(H, code, "방없는대표", [], False); ok("오피스: 방 0개면 참여 막음 400", st == 400 and "방을 하나 이상" in r["message"])
+s_chat = classboard.build_summary({"rooms": [{"id": "_chats", "name": "내 채팅(프로젝트 없음)", "agents": [{"id": "C1", "lead": True, "status": "run", "model": "m", "updated": 1, "role": "x"}]}]},
+                                  [{"id": "_chats", "vis": "teacher"}], False, lambda p: 0, {"_chats": "내 채팅(프로젝트 없음)"})
+ok("가상 방(프로젝트 없는 채팅)도 요약에 들어감", s_chat["rooms"][0]["name"] == "내 채팅(프로젝트 없음)" and s_chat["rooms"][0]["running"] == 1)
 st, r = classboard.join(H, code, "사이트대표", ["brand"], False, "https://kim.github.io/")
 classboard.PUSHER.push_once(force=True)
 st, b = call("GET", H + "/api/admin/board?code=" + code, key=ADMIN)

@@ -90,7 +90,7 @@ function render(m,now){const rs=(m.summary&&m.summary.rooms)||[];const on=now-m.
   $('nm').innerHTML=esc(m.name)+'의 사무실<small>'+(on?'마지막 전송 '+ago(now-m.updated):'연결 끊김 · '+ago(now-m.updated))+' · 요약만 보여요(대화 내용 없음)'+(LOOK?' · 꾸민 사무실'+(LOOK.theme&&LOOK.theme.name?' “'+esc(LOOK.theme.name)+'”':''):' · 기본 사무실 그림')+'</small>';
   document.title=m.name+'의 사무실 · 수업 보드';
   const site=m.summary&&m.summary.site;$('siteBox').innerHTML=site?`<a class="site" href="${esc(site)}" target="_blank" rel="noopener noreferrer">사이트 열기 ↗</a>`:'';
-  if(!rs.length){$('tabs').innerHTML='';$('side').innerHTML='<div class="empty">아직 공유한 방이 없어요.</div>';document.querySelectorAll('.plate').forEach(e=>e.remove());return}
+  if(!rs.length){$('tabs').innerHTML='';$('side').innerHTML='<div class="empty">아직 보여준 방이 없어요 (대표님 오피스 &gt; 수업 보드 공유에서 방을 골라 주세요)</div>';document.querySelectorAll('.plate').forEach(e=>e.remove());return}
   if(TAB>=rs.length)TAB=0;
   $('tabs').innerHTML=rs.map((r,i)=>`<div class="tab ${i===TAB?'on':''}" data-i="${i}">${esc(r.name)}<span>${r.running?r.running+'명 일하는 중':'직원 '+r.staff+'명'}</span></div>`).join('');
   document.querySelectorAll('.tab').forEach(el=>el.onclick=()=>{TAB=+el.dataset.i;sessionStorage.setItem('ofTab:'+ID,TAB);render(m,now)});

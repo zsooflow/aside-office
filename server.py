@@ -357,6 +357,21 @@ def short_title(t, n=14):
     t = (t or "").strip()
     return t if len(t) <= n else t[: n - 1] + "…"
 
+# ---- 프로젝트 없이 쓰는 채팅 = 가상 방 하나 ----
+CHATS_ID, CHATS_NAME = "_chats", "내 채팅(프로젝트 없음)"
+CHATS_MAX_LEADS = 40       # 이 방은 채팅이 많을 수 있어 최근 40개만 팀장으로
+_NOT_ROUTINE = "coalesce(trigger,'') not like '%\"type\":\"routine\"%'"   # 예약 작업(루틴)이 만든 채팅은 빼요
+_CHATS_ROOT = f"project_id is null and parent_id is null and {_NOT_ROUTINE}"
+
+def room_where(pid):
+    """방에 속한 sessions 조건 (sql, 인자). 가상 방은 프로젝트 없는 채팅 + 그 하위 작업."""
+    if pid == CHATS_ID:
+        return f"(project_id is null and (({_CHATS_ROOT}) or parent_id in (select id from sessions where {_CHATS_ROOT})))", ()
+    return "project_id=?", (pid,)
+
+def room_of(row):
+    return row["project_id"] or CHATS_ID
+
 def build_state():
     db = sqlite3.connect(f"file:{os.path.join(CFG['aside_dir'], 'state.db')}?mode=ro", uri=True, timeout=2)
     db.row_factory = sqlite3.Row
@@ -368,12 +383,21 @@ def build_state():
         "where updated_at>? and archived_at is null and coalesce(incognito,0)=0 and coalesce(ephemeral,0)=0", (since,)
     ).fetchall()
     rooms = []
-    for pid, pname in projects.items():
-        if CFG["rooms"] and pid not in CFG["rooms"]:
+    room_list = list(projects.items())
+    if room_allowed(CHATS_ID):
+        has_chats = db.execute(f"select 1 from sessions where {_CHATS_ROOT} and {SESS_OK} limit 1").fetchone()
+        if has_chats or not projects:      # 프로젝트 없이 채팅만 쓰는 대표님도 방이 하나는 보여요
+            room_list.append((CHATS_ID, CHATS_NAME))
+            projects[CHATS_ID] = CHATS_NAME
+    for pid, pname in room_list:
+        if not room_allowed(pid):
             continue
-        if pid in CFG["exclude_rooms"]:
-            continue
-        sess = [r for r in rows if r["project_id"] == pid]
+        if pid == CHATS_ID:
+            roots0 = sorted([r for r in rows if r["project_id"] is None and not r["parent_id"] and '"type":"routine"' not in (r["trigger"] or "")],
+                            key=lambda x: -x["updated_at"])[:CHATS_MAX_LEADS]
+            sess = roots0 + [r for r in rows if r["project_id"] is None and r["parent_id"]]
+        else:
+            sess = [r for r in rows if r["project_id"] == pid]
         if not sess:      # 채팅이 아직 없는 프로젝트도 빈 방으로 보여요
             T = load_teams()
             rooms.append({"id": pid, "name": pname, "theme": room_cfg(T, pid).get("theme") or None, "teamNames": room_team_names(T, pid),
@@ -386,10 +410,19 @@ def build_state():
         missing = sorted({k["parent_id"] for k in kids} - have)
         if missing:
             q = ",".join("?" * len(missing))
+            w, wa = room_where(pid)
             roots += db.execute(
                 f"select id,project_id,parent_id,title,status,created_at,updated_at,trigger,model from sessions "
-                f"where id in ({q}) and project_id=? and archived_at is null and coalesce(incognito,0)=0 and coalesce(ephemeral,0)=0",
-                (*missing, pid)).fetchall()
+                f"where id in ({q}) and {w} and parent_id is null and archived_at is null and coalesce(incognito,0)=0 and coalesce(ephemeral,0)=0",
+                (*missing, *wa)).fetchall()
+        if pid == CHATS_ID:      # 루틴이 맡긴 하위 작업 등, 이 방 팀장이 없는 하위 작업은 빼요
+            have = {r["id"] for r in roots}
+            kids = [k for k in kids if k["parent_id"] in have]
+            if not roots:
+                T = load_teams()
+                rooms.append({"id": pid, "name": pname, "theme": room_cfg(T, pid).get("theme") or None, "teamNames": room_team_names(T, pid),
+                              "agents": [], "comments": [], "older": 0, "empty": True})
+                continue
         T = load_teams()
         known = set((T.get("teams") or {}).keys())
         lc = lead_cfg(T, pid)
@@ -492,14 +525,20 @@ def open_db():
 def room_allowed(pid):
     return pid and not (CFG["rooms"] and pid not in CFG["rooms"]) and pid not in CFG["exclude_rooms"]
 
-SESS_COLS = "id,project_id,parent_id,title,status,created_at,updated_at,model"
+SESS_COLS = "id,project_id,parent_id,title,status,created_at,updated_at,model,trigger"
 SESS_OK = "archived_at is null and coalesce(incognito,0)=0 and coalesce(ephemeral,0)=0"
 
 def session_row(db, sid):
     if not SID_RE.fullmatch(sid or ""):
         return None
     r = db.execute(f"select {SESS_COLS} from sessions where id=? and {SESS_OK}", (sid,)).fetchone()
-    return r if r and room_allowed(r["project_id"]) else None
+    if not r or not room_allowed(room_of(r)):
+        return None
+    if r["project_id"] is None:      # 프로젝트 없는 채팅은 가상 방 조건(루틴 제외)에 맞을 때만
+        w, wa = room_where(CHATS_ID)
+        if not db.execute(f"select 1 from sessions where id=? and {w}", (sid, *wa)).fetchone():
+            return None
+    return r
 
 def readable(m, is_root):
     """사람이 읽을 말만. 도구 기록·시스템 문구는 빼요. who: boss(대표님) lead(팀장) member(팀원) agent(다른 직원 보고)"""
@@ -571,8 +610,9 @@ def _names(db, pid, T):
     return lc["name"], name_of
 
 def room_sessions(db, pid, before_s=None):
-    q = f"select {SESS_COLS} from sessions where project_id=? and {SESS_OK}"
-    args = [pid]
+    w, wa = room_where(pid)
+    q = f"select {SESS_COLS} from sessions where {w} and {SESS_OK}"
+    args = list(wa)
     if before_s:
         q += " and created_at<?"; args.append(before_s)
     return db.execute(q + " order by updated_at desc", args).fetchall()
@@ -695,8 +735,9 @@ def done_today(pid):
     t0 = time.mktime(time.localtime()[:3] + (0, 0, 0, 0, 0, -1))
     db = open_db()
     try:
-        return db.execute(f"select count(*) from sessions where project_id=? and updated_at>=? and status!='running' and {SESS_OK}",
-                          (pid, t0)).fetchone()[0]
+        w, wa = room_where(pid)
+        return db.execute(f"select count(*) from sessions where {w} and updated_at>=? and status!='running' and {SESS_OK}",
+                          (*wa, t0)).fetchone()[0]
     finally:
         db.close()
 
@@ -715,8 +756,11 @@ def _remote_exec(pid, text):
     if not room_allowed(pid):
         return False, "고를 수 없는 방이에요", None
     try:
-        sid = daemon_client().create_session(pid)        # 모델·권한은 Aside 기본값 그대로 (바꾸지 않아요)
+        sid = daemon_client().create_session(None if pid == CHATS_ID else pid)        # 모델·권한은 Aside 기본값 그대로 (바꾸지 않아요)
     except aside_daemon.DaemonError as e:
+        if pid == CHATS_ID:          # 프로젝트 없는 새 채팅은 예비 방법(aside exec)으로도 같은 곳에 생겨요
+            st, res = fallback_exec(text[: CFG["max_send_chars"]], str(e), chats=True)
+            return bool(res.get("ok")), res.get("message", ""), None
         return False, str(e), None
     ok, msg = send_to_session(sid, "resume", text[: CFG["max_send_chars"]])
     if not ok:
@@ -777,6 +821,8 @@ def _remote_stop(sid):
 def _room_ok(pid):
     if not room_allowed(pid):
         return None
+    if pid == CHATS_ID:
+        return CHATS_NAME
     db = open_db()
     try:
         r = db.execute("select name from projects where id=? and archived_at is null", (pid,)).fetchone()
@@ -859,12 +905,12 @@ def compose_send(body, is_local):
         raise BadInput("팀 목록(teams.json)에 없는 팀이에요")
     db = open_db()
     try:
-        if not db.execute("select 1 from projects where id=? and archived_at is null", (room,)).fetchone():
+        if room != CHATS_ID and not db.execute("select 1 from projects where id=? and archived_at is null", (room,)).fetchone():
             raise BadInput("그 방(프로젝트)이 Aside에 없어요")
         row = None
         if target != "new":
             row = session_row(db, target)
-            if not row or row["project_id"] != room:
+            if not row or room_of(row) != room:
                 raise BadInput("보낼 채팅을 이 방에서 찾지 못했어요")
     finally:
         db.close()
@@ -889,9 +935,9 @@ def compose_send(body, is_local):
     # 새 채팅: Aside daemon 공식 API로 프로젝트 안에 만들고 → CLI resume으로 첫 지시
     dc = daemon_client()
     try:
-        sid = dc.create_session(room)
+        sid = dc.create_session(None if room == CHATS_ID else room)     # 가상 방이면 프로젝트 없이
     except aside_daemon.DaemonError as e:
-        return fallback_exec(text, str(e))
+        return fallback_exec(text, str(e), chats=(room == CHATS_ID))
     ok, msg = send_to_session(sid, "resume", text)
     if not ok:
         try:
@@ -902,7 +948,7 @@ def compose_send(body, is_local):
     _STATE["t"] = 0
     return 200, {"ok": True, "mode": "new", "sessionId": sid, "message": "새 채팅(새 팀장)을 만들고 지시를 보냈어요."}
 
-def fallback_exec(text, why):
+def fallback_exec(text, why, chats=False):
     """daemon에 못 붙으면 CLI exec로 새 채팅만 시작해요. 이때는 프로젝트를 지정할 수 없어 '프로젝트 없음'에 생겨요."""
     cli = CFG["aside_cli"]
     if not os.path.isfile(cli):
@@ -920,6 +966,9 @@ def fallback_exec(text, why):
     except subprocess.TimeoutExpired:
         pass                       # 4초 넘게 돌고 있으면 시작된 것
     _STATE["t"] = 0
+    if chats:
+        return 200, {"ok": True, "mode": "exec", "fallback": True,
+                     "message": "새 채팅을 시작했어요(프로젝트 없음). 몇 초 뒤 '" + CHATS_NAME + "' 방에 보여요."}
     return 200, {"ok": True, "mode": "exec", "fallback": True,
                  "message": "Aside 앱(daemon)에 직접 붙지 못해서, 예비 방법으로 새 채팅을 시작했어요. "
                             "이 채팅은 '프로젝트 없음'에 생겨요(이 방에는 안 보여요). 원인: " + why}

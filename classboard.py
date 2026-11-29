@@ -158,6 +158,8 @@ def join(hub: str, code: str, name: str, rooms: list, show_titles: bool, site: s
         return 400, {"ok": False, "message": "수업 코드를 적어 주세요"}
     if not (name or "").strip():
         return 400, {"ok": False, "message": "보일 이름을 적어 주세요"}
+    if not [r for r in (rooms or []) if isinstance(r, str) and r]:
+        return 400, {"ok": False, "message": "보여줄 방을 하나 이상 골라 주세요"}
     with _lock:
         old = load()
         if old.get("key"):
