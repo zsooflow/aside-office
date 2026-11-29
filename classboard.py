@@ -48,7 +48,9 @@ def save(d: dict):
 def public(d: dict | None = None) -> dict:
     """화면에 보여줄 상태 (쓰기 키는 빼고)."""
     d = d if d is not None else load()
-    return {k: d.get(k) for k in ("enabled", "hub", "code", "name", "rooms", "showTitles", "site", "lastSent", "lastError", "joinedAt", "lookSig", "lookAt", "lookError")} | {
+    return {k: d.get(k) for k in ("enabled", "hub", "code", "name", "rooms", "showTitles", "site", "lastSent", "lastError", "joinedAt", "lookSig", "lookAt", "lookError", "member")} | {
+        "roomVis": {x["id"]: x["vis"] for x in room_specs(d)}, "roomTitles": {x["id"]: x["titles"] for x in room_specs(d)},
+        "roomLook": {x["id"]: x["look"] for x in room_specs(d)}, "roomName": d.get("roomName") or {}, "receiveMsgs": d.get("receiveMsgs", True) is not False,
         "showLook": d.get("showLook", True) is not False,
         "joined": bool(d.get("key")), "defaultHub": DEFAULT_HUB}
 
@@ -100,7 +102,11 @@ def build_summary(state: dict, rooms: list, show_titles: bool, done_today, proje
     """state(/api/state 내용)에서 허용한 칸만 골라 담아요."""
     out = []
     by_id = {r["id"]: r for r in state.get("rooms", [])}
-    for pid in (rooms or [])[:8]:
+    for spec in (rooms or [])[:8]:
+        if not isinstance(spec, dict):
+            spec = {"id": spec, "vis": "teacher", "titles": show_titles, "look": show_look}
+        pid, vis = spec.get("id"), ("class" if spec.get("vis") == "class" else "teacher")
+        room_titles, room_look = bool(spec.get("titles")), bool(spec.get("look"))
         r = by_id.get(pid)
         agents = (r or {}).get("agents", [])
         teams = {}
@@ -115,16 +121,30 @@ def build_summary(state: dict, rooms: list, show_titles: bool, done_today, proje
             m = {"status": st, "model": str(a.get("model") or "")[:24], "last": int(a.get("updated") or 0),
                  "team": team[:20], "lead": bool(a.get("lead"))}
             img = ((a.get("look") or {}).get("image") or "")
-            if show_look and img:
+            if room_look and img:
                 m["av"] = av_id(img)
-            if show_titles and a.get("role"):
+            if room_titles and a.get("role"):
                 m["title"] = mask(str(a["role"]))[:40]
             members.append(m)
         cnt = lambda s: sum(1 for a in agents if a.get("status") == s)
-        out.append({"name": ((r or {}).get("name") or project_names.get(pid) or pid)[:40], "staff": len(agents),
+        out.append({"name": (str(spec.get("name") or "").strip()[:20] or (r or {}).get("name") or project_names.get(pid) or pid)[:40], "vis": vis, "staff": len(agents),
                     "running": cnt("run"), "done": cnt("done"), "idle": cnt("idle"),
                     "doneToday": int(done_today(pid) or 0), "teams": list(teams.values())[:12], "members": members})
     return {"v": 1, "rooms": out}
+
+
+VIS = ("off", "teacher", "class")
+
+
+def room_specs(d: dict) -> list:
+    """방별 공개 범위: off(안 보임) / teacher(강사만) / class(수업 모두에게). 제목·꾸미기도 방별로."""
+    rv = d.get("roomVis")
+    if not isinstance(rv, dict):
+        rv = {pid: "teacher" for pid in (d.get("rooms") or [])}
+    gt, gl = bool(d.get("showTitles")), d.get("showLook", True) is not False
+    rt, rl, rn = d.get("roomTitles") or {}, d.get("roomLook") or {}, d.get("roomName") or {}
+    return [{"id": pid, "vis": v, "titles": bool(rt.get(pid, gt)), "look": bool(rl.get(pid, gl)), "name": rn.get(pid, "")}
+            for pid, v in list(rv.items())[:8] if v in ("teacher", "class")]
 
 
 def join(hub: str, code: str, name: str, rooms: list, show_titles: bool, site: str = "", show_look: bool = True):
@@ -146,7 +166,8 @@ def join(hub: str, code: str, name: str, rooms: list, show_titles: bool, site: s
         if st != 200 or not res.get("key"):
             return (st or 502), {"ok": False, "message": res.get("error") or "참여하지 못했어요"}
         d = {"enabled": True, "hub": hub, "code": res.get("code"), "name": name.strip()[:20], "rooms": list(rooms or [])[:8],
-             "showTitles": bool(show_titles), "site": site, "showLook": bool(show_look), "member": res.get("member"), "key": res["key"], "joinedAt": int(time.time() * 1000),
+             "showTitles": bool(show_titles), "site": site, "showLook": bool(show_look), "receiveMsgs": True,
+             "roomVis": {p: "teacher" for p in list(rooms or [])[:8]}, "member": res.get("member"), "key": res["key"], "joinedAt": int(time.time() * 1000),
              "lastSent": None, "lastError": None, "lastHash": None}
         save(d)
     PUSHER.kick()
@@ -160,6 +181,9 @@ def update(changes: dict):
             return 400, {"ok": False, "message": "아직 참여하지 않았어요"}
         if "rooms" in changes:
             d["rooms"] = [str(x) for x in (changes.get("rooms") or [])][:8]
+            if isinstance(d.get("roomVis"), dict) and "roomVis" not in changes:   # 옛 방식(방 목록)으로 바꾸면 공개 범위도 맞춰요
+                old = d["roomVis"]
+                d["roomVis"] = {p: (old.get(p) if old.get(p) in ("teacher", "class") else "teacher") for p in d["rooms"]}
         if "showTitles" in changes:
             d["showTitles"] = bool(changes["showTitles"])
         if "site" in changes:
@@ -167,6 +191,19 @@ def update(changes: dict):
             if site and not valid_site(site):
                 return 400, {"ok": False, "message": "내 사이트 주소는 https:// 로 시작하는 주소만 넣을 수 있어요"}
             d["site"] = site
+        if isinstance(changes.get("roomName"), dict):
+            d["roomName"] = {str(p)[:64]: str(v).strip()[:20] for p, v in list(changes["roomName"].items())[:20] if str(v).strip()}
+        for k in ("roomVis", "roomTitles", "roomLook"):
+            if isinstance(changes.get(k), dict):
+                v = {str(p)[:64]: x for p, x in list(changes[k].items())[:20]}
+                if k == "roomVis":
+                    v = {p: x for p, x in v.items() if x in VIS}
+                    d["rooms"] = [p for p, x in v.items() if x != "off"][:8]
+                else:
+                    v = {p: bool(x) for p, x in v.items()}
+                d[k] = v
+        if "receiveMsgs" in changes:
+            d["receiveMsgs"] = bool(changes["receiveMsgs"])
         if "showLook" in changes:
             d["showLook"] = bool(changes["showLook"])
             if not d["showLook"]:
@@ -190,10 +227,11 @@ def leave():
             st, res = _call("DELETE", d["hub"] + "/api/me", key=d["key"])
             msg = "나갔어요. 허브에 있던 내 요약도 지웠어요." if st == 200 else \
                   "이 컴퓨터에서는 나갔어요. 허브는 이미 지워졌거나 닿지 않았어요(7일 뒤 자동 삭제)."
-        try:
-            os.remove(STORE)
-        except FileNotFoundError:
-            pass
+        for f in (STORE, INBOX):
+            try:
+                os.remove(f)
+            except FileNotFoundError:
+                pass
     return 200, {"ok": True, "message": msg, "status": public({})}
 
 
@@ -252,6 +290,93 @@ def upload_look(payload: dict):
     return (200 if st == 200 else (st or 502)), {"ok": st == 200, "message": "꾸민 사무실을 올렸어요" if st == 200 else d2["lookError"]}
 
 
+INBOX = os.path.join(os.path.dirname(STORE), "classboard_inbox.json")
+
+
+def _me():
+    d = load()
+    return d if d.get("key") else None
+
+
+def peers():
+    d = _me()
+    if not d:
+        return 400, {"error": "아직 참여하지 않았어요"}
+    st, res = _call("GET", d["hub"] + "/api/class/board", key=d["key"])
+    return (st or 502), res
+
+
+def peer_look(mid):
+    d = _me()
+    if not d:
+        return 400, {"error": "아직 참여하지 않았어요"}
+    st, res = _call("GET", d["hub"] + "/api/class/look?id=" + urllib.request.quote(str(mid)[:20]), key=d["key"], timeout=20)
+    return (st or 502), res
+
+
+def send_message(to, text):
+    d = _me()
+    if not d:
+        return 400, {"ok": False, "message": "아직 참여하지 않았어요"}
+    text = str(text or "").strip()
+    if not text or len(text) > 2000:
+        return 400, {"ok": False, "message": "메시지는 1~2000자예요"}
+    st, res = _call("POST", d["hub"] + "/api/message", {"to": str(to or "all")[:20], "text": text}, key=d["key"])
+    return (st or 502), {"ok": st == 200, "message": ("보냈어요" + (f" ({res.get('delivered')}명)" if res.get("delivered") is not None else "")) if st == 200 else (res.get("error") or "보내지 못했어요")}
+
+
+def msg_status(mid, status):
+    d = _me()
+    if not d:
+        return 400, {"ok": False}
+    st, res = _call("POST", d["hub"] + "/api/inbox/status", {"id": str(mid)[:12], "status": status}, key=d["key"])
+    if st == 200:
+        inbox = read_inbox()
+        for m in inbox.get("messages", []):
+            if m.get("id") == mid:
+                m["status"] = status
+        _write_inbox(inbox)
+    return (st or 502), {"ok": st == 200, "message": res.get("error") or ""}
+
+
+def block(from_id):
+    d = _me()
+    if not d:
+        return 400, {"ok": False}
+    st, res = _call("POST", d["hub"] + "/api/block", {"from": str(from_id)[:20]}, key=d["key"])
+    if st == 200:
+        inbox = read_inbox()
+        inbox["messages"] = [m for m in inbox.get("messages", []) if m.get("from") != from_id]
+        _write_inbox(inbox)
+    return (st or 502), {"ok": st == 200, "message": "이 사람 메시지는 이제 안 받아요" if st == 200 else (res.get("error") or "")}
+
+
+def read_inbox() -> dict:
+    try:
+        with open(INBOX, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {"messages": []}
+
+
+def _write_inbox(v):
+    os.makedirs(os.path.dirname(INBOX), exist_ok=True)
+    fd = os.open(INBOX + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(v, f, ensure_ascii=False)
+    os.replace(INBOX + ".tmp", INBOX)
+
+
+def poll_inbox():
+    d = load()
+    if not (d.get("key") and d.get("enabled") and d.get("receiveMsgs", True) is not False):
+        return None
+    st, res = _call("GET", d["hub"] + "/api/inbox", key=d["key"])
+    if st == 200:
+        _write_inbox({"messages": res.get("messages", []), "at": int(time.time() * 1000), "me": d.get("member")})
+    return st
+
+
 class Pusher:
     def __init__(self):
         self.ev = threading.Event()
@@ -264,7 +389,7 @@ class Pusher:
         d = load()
         if not (d.get("key") and d.get("enabled") and self.get_summary):
             return None
-        summ = with_site(self.get_summary(d.get("rooms") or [], bool(d.get("showTitles")), d.get("showLook", True) is not False), d.get("site"))
+        summ = with_site(self.get_summary(room_specs(d), bool(d.get("showTitles")), d.get("showLook", True) is not False), d.get("site"))
         h = hashlib.sha256(json.dumps([summ, d.get("name")], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         now = int(time.time() * 1000)
         if not force and h == d.get("lastHash") and d.get("lastSent") and now - d["lastSent"] < HEARTBEAT * 1000:
@@ -287,6 +412,10 @@ class Pusher:
 
     def run(self):
         while True:
+            try:
+                poll_inbox()
+            except Exception:
+                pass
             try:
                 self.push_once()
             except Exception as e:

@@ -66,7 +66,7 @@ classboard.STORE = os.path.join(tmp, "classboard.json")
 classboard.PUSHER.get_summary = lambda rooms, t, *a: s0
 st, r = classboard.join(H, code, "박대표", ["brand"], False)
 ok("오피스 참여 200", st == 200 and r["status"]["joined"])
-ok("화면용 상태에 쓰기 키 없음", "key" not in r["status"] and "member" not in r["status"])
+ok("화면용 상태에 쓰기 키 없음", "key" not in r["status"] and r["status"].get("member") != r.get("key"))
 if os.name != "nt":
     ok("참여 정보 파일 권한 600", oct(os.stat(classboard.STORE).st_mode)[-3:] == "600")
 ok("한 번 보내기 200", classboard.PUSHER.push_once(force=True) == 200)

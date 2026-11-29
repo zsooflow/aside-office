@@ -40,7 +40,12 @@ h1{font-size:21px;font-weight:800;letter-spacing:-.4px}h1 small{font-size:13px;c
 .empty{color:var(--sub);padding:40px;text-align:center}
 @media (max-width:860px){.mid{grid-template-columns:1fr}.stage{width:100%;height:auto;max-height:none}.plate{width:96px;padding:4px 5px}.plate .r{display:none}}
 </style></head><body>
-<header><a class="back" id="back" href="/">← 수업 보드</a><h1 id="nm">불러오는 중<small id="sub"></small></h1><span id="siteBox"></span></header>
+<header><a class="back" id="back" href="/">← 수업 보드</a><h1 id="nm">불러오는 중<small id="sub"></small></h1><span id="siteBox"></span><button id="msgBtn" style="font:700 13px inherit;font-family:inherit;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:rgba(127,127,127,.15);color:var(--ink);cursor:pointer">이 대표님께 메시지</button></header>
+<div id="mdlg" style="display:none;position:fixed;inset:0;background:rgba(5,7,20,.6);z-index:9;align-items:center;justify-content:center"><div style="width:min(520px,94vw);background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px">
+<h3 style="font-size:17px">메시지 보내기</h3><p class="note">받는 대표님 화면에 알림 카드로 떠요(자동 실행 없음, 7일 뒤 삭제).</p>
+<input id="mFrom" placeholder="보낸 사람 이름" style="width:100%;margin-top:8px;padding:8px;border-radius:9px;border:1px solid var(--line);background:rgba(0,0,0,.2);color:var(--ink);font:500 14px inherit;font-family:inherit">
+<textarea id="mTx" maxlength="2000" style="width:100%;height:110px;margin-top:8px;padding:10px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.2);color:var(--ink);font:500 14px inherit;font-family:inherit"></textarea>
+<div style="display:flex;gap:8px;margin-top:8px"><button id="mGo" style="flex:1;padding:10px;border:0;border-radius:10px;background:var(--accent);color:#1a1d33;font:700 14px inherit;font-family:inherit;cursor:pointer">보내기</button><button id="mX" style="flex:1;padding:10px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink);font:700 14px inherit;font-family:inherit;cursor:pointer">닫기</button></div><p id="mRes" class="note"></p></div></div>
 <div class="tabs" id="tabs"></div>
 <div class="mid"><div class="stage" id="stage"><img id="bg" src="office.png" alt="사무실"></div><div class="side" id="side"></div></div>
 <script>
@@ -93,5 +98,10 @@ async function load(){
     const j=await r.json();const m=(j.members||[]).find(x=>x.id===ID);
     if(!m){$('nm').textContent='이 대표님은 수업에서 나갔어요';$('side').innerHTML='';$('tabs').innerHTML='';return}
     await applyLook(m);render(m,j.now||Date.now())}catch(e){$('sub')&&($('sub').textContent=' · 연결 문제')}}
+$('msgBtn').onclick=()=>{$('mFrom').value=localStorage.getItem('cbTeacher')||'강사';$('mRes').textContent='';$('mdlg').style.display='flex';$('mTx').focus()};
+$('mX').onclick=()=>$('mdlg').style.display='none';
+$('mGo').onclick=async()=>{const t=$('mTx').value.trim();if(!t){$('mRes').textContent='보낼 말을 적어 주세요';return}localStorage.setItem('cbTeacher',$('mFrom').value.trim()||'강사');
+  const r=await fetch('/api/admin/message',{method:'POST',headers:{Authorization:'Bearer '+KEY,'Content-Type':'application/json'},body:JSON.stringify({code:CODE,to:ID,text:t,fromName:$('mFrom').value.trim()})});const j=await r.json().catch(()=>({}));
+  $('mRes').textContent=r.ok?'보냈어요':'보내지 못했어요: '+(j.error||r.status);if(r.ok)$('mTx').value=''};
 load();setInterval(load,5000);
 </script></body></html>

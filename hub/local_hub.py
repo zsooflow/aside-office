@@ -62,7 +62,7 @@ def sanitize_summary(raw) -> dict:
             if m.get("title"):
                 x["title"] = _s(m.get("title"), 40)
             members.append(x)
-        rooms.append({"name": _s(r.get("name"), 40), "staff": _i(r.get("staff"), 0, 999),
+        rooms.append({"name": _s(r.get("name"), 40), "vis": "class" if r.get("vis") == "class" else "teacher", "staff": _i(r.get("staff"), 0, 999),
                       "running": _i(r.get("running"), 0, 999), "done": _i(r.get("done"), 0, 999),
                       "idle": _i(r.get("idle"), 0, 999), "doneToday": _i(r.get("doneToday"), 0, 9999),
                       "teams": teams, "members": members})

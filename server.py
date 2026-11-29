@@ -374,7 +374,10 @@ def build_state():
         if pid in CFG["exclude_rooms"]:
             continue
         sess = [r for r in rows if r["project_id"] == pid]
-        if not sess:
+        if not sess:      # 채팅이 아직 없는 프로젝트도 빈 방으로 보여요
+            T = load_teams()
+            rooms.append({"id": pid, "name": pname, "theme": room_cfg(T, pid).get("theme") or None, "teamNames": room_team_names(T, pid),
+                          "agents": [], "comments": [], "older": 0, "empty": True})
             continue
         roots = [r for r in sess if not r["parent_id"]]
         kids = [r for r in sess if r["parent_id"]]
@@ -454,7 +457,7 @@ def build_state():
         comments.sort(key=lambda c: c["ts"])
         tnames = room_team_names(T, pid)
         rooms.append({"id": pid, "name": pname, "theme": room_cfg(T, pid).get("theme") or None, "teamNames": tnames, "agents": agents, "comments": comments[-CFG["max_comments"]:], "older": older})
-    rooms.sort(key=lambda r: -max([a["updated"] for a in r["agents"]] or [0]))
+    rooms.sort(key=lambda r: (bool(r.get("empty")), -max([a["updated"] for a in r["agents"]] or [0])))
     db.close()
     T = load_teams()
     return {"syncedAt": int(now * 1000), "rooms": rooms, "theme": CFG["theme"], "avatarStyle": T.get("avatar_style", "initial"), "sendLink": CFG["send_link"], "canSend": bool(CFG.get("allow_send")),
@@ -695,7 +698,7 @@ def done_today(pid):
 def cb_summary(rooms, show_titles, show_look=False):
     st = cached_state()
     names = {p["id"]: p["name"] for p in st.get("projects", [])}
-    rooms = [r for r in rooms if room_allowed(r)]
+    rooms = [r for r in rooms if room_allowed(r["id"] if isinstance(r, dict) else r)]
     return classboard.build_summary(st, rooms, show_titles, done_today, names, mask, show_look)
 
 classboard.PUSHER.get_summary = cb_summary
@@ -912,10 +915,18 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as e:
                 self.send_response(500); self.end_headers(); self.wfile.write(str(e).encode())
             return
+        if u.path in ("/api/classboard/inbox", "/api/classboard/peers", "/api/classboard/peerlook"):
+            if u.path == "/api/classboard/inbox":
+                return json_reply(self, classboard.read_inbox())
+            if u.path == "/api/classboard/peers":
+                st, res = classboard.peers()
+                return json_reply(self, res, st)
+            st, res = classboard.peer_look((parse_qs(u.query).get("id") or [""])[0])
+            return json_reply(self, res, st)
         if u.path == "/api/classboard":
             d = classboard.load()
             q = parse_qs(u.query)
-            rooms = q["rooms"][0].split(",") if q.get("rooms") else (d.get("rooms") or [])
+            rooms = q["rooms"][0].split(",") if q.get("rooms") else classboard.room_specs(d)
             show = (q.get("titles") or [str(bool(d.get("showTitles"))).lower()])[0] == "true"
             try:
                 preview = classboard.with_site(cb_summary([r for r in rooms if r], show, d.get("showLook", True) is not False), (q.get("site") or [d.get("site") or ""])[0])
@@ -987,12 +998,21 @@ class Handler(SimpleHTTPRequestHandler):
             if act == "join":
                 st, res = classboard.join(b.get("hub"), b.get("code"), b.get("name"), rooms, b.get("showTitles"), b.get("site") or "", b.get("showLook", True) is not False)
             elif act == "update":
-                ch = {k: b[k] for k in ("showTitles", "enabled", "name", "site", "showLook") if k in b}
+                ch = {k: b[k] for k in ("showTitles", "enabled", "name", "site", "showLook", "receiveMsgs") if k in b}
+                for k in ("roomVis", "roomTitles", "roomLook", "roomName"):
+                    if isinstance(b.get(k), dict):
+                        ch[k] = {p: v for p, v in b[k].items() if room_allowed(p)}
                 if "rooms" in b:
                     ch["rooms"] = rooms
                 st, res = classboard.update(ch)
             elif act == "leave":
                 st, res = classboard.leave()
+            elif act == "message":
+                st, res = classboard.send_message(b.get("to"), b.get("text"))
+            elif act == "msgstatus":
+                st, res = classboard.msg_status(b.get("id"), b.get("status") if b.get("status") in ("read", "started", "declined") else "read")
+            elif act == "block":
+                st, res = classboard.block(b.get("from"))
             elif act == "look":
                 st, res = classboard.upload_look(b)
             else:

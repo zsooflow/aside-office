@@ -110,6 +110,23 @@ header .sync{margin-left:auto;font-size:12px;color:var(--sub)}
 #cb .stat{margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.05);font-size:13px;line-height:1.5}
 #cb details{margin-top:10px;font-size:12px;color:var(--sub)}#cb pre{white-space:pre-wrap;word-break:break-all;max-height:200px;overflow:auto;background:rgba(127,127,127,.15);padding:8px;border-radius:8px;margin-top:6px;color:var(--ink)}
 #cb .res.ok{color:var(--run)}#cb .res.bad{color:var(--boss)}
+#cb .vis{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+#cb .vr{display:grid;grid-template-columns:1fr auto auto auto;gap:8px;align-items:center;padding:6px 10px;border-radius:10px;border:1px solid var(--line);font-size:13px}
+#cb .vr b{display:flex;flex-direction:column;gap:4px}#cb .vr .vn{font:500 12px P,sans-serif;padding:4px 6px;border-radius:7px;border:1px solid var(--line);background:rgba(127,127,127,.1);color:var(--ink);max-width:180px}
+#cb .vr select{font:700 12.5px P,sans-serif;padding:5px 6px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+#cb .vr label{display:flex;gap:4px;align-items:center;font-size:12px;color:var(--sub)}
+.msgs{position:fixed;top:12px;right:12px;z-index:30;display:flex;flex-direction:column;gap:8px;width:min(380px,calc(100vw - 24px))}
+.mc{background:var(--panel);border:1px solid var(--accent);border-radius:14px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.mc .h{font-size:12px;color:var(--sub);font-weight:700}.mc .h b{color:var(--ink);font-size:13px}
+.mc .x{font-size:14px;line-height:1.5;margin-top:5px;white-space:pre-wrap;word-break:break-word;max-height:180px;overflow:auto}
+.mc .x a{color:var(--accent)}
+.mc .bb{display:flex;gap:6px;margin-top:9px;flex-wrap:wrap}.mc .bb button{flex:1;min-width:70px;font:700 12px P,sans-serif;padding:8px;border-radius:9px;border:1px solid var(--line);background:rgba(255,255,255,.07);color:var(--ink);cursor:pointer}.mc .bb button.main{background:var(--accent);color:#1a1d33;border:0}
+#peers .box{width:min(860px,100%);max-height:92vh;overflow:auto}
+.pg{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-top:10px}
+.pc{border:1px solid var(--line);border-radius:12px;padding:10px;background:rgba(255,255,255,.03)}
+.pc h4{font-size:14px;font-weight:800;display:flex;gap:6px;align-items:center}.pc h4 small{color:var(--sub);font-weight:500}
+.pc .rr{font-size:12px;color:var(--sub);margin-top:4px}.pc .rr b{color:var(--ink)}
+.pc button{margin-top:8px;width:100%;font:700 12px P,sans-serif;padding:7px;border-radius:9px;border:1px solid var(--line);background:rgba(255,255,255,.07);color:var(--ink);cursor:pointer}
 /* 대화 불러오기·검색 */
 .chat .ch{flex-wrap:wrap}
 .srch{margin-left:auto;display:flex;gap:6px;align-items:center}
@@ -168,6 +185,7 @@ header .sync{margin-left:auto;font-size:12px;color:var(--sub)}
   <label class="pick">사무실 테마<select id="themeSel"></select></label>
   <button class="send" id="composeBtn" style="display:none;border:0;cursor:pointer;font-family:P,sans-serif">지시 보내기</button>
   <button class="cbbtn" id="cbBtn">수업 보드 공유 <span id="cbDot"></span></button>
+  <button class="cbbtn" id="peerBtn" style="display:none">수업 보드 보기 · 메시지</button>
   <a class="tglink" id="send" style="display:none" target="_blank" rel="noopener">텔레그램으로 보내기 ↗</a>
   <div class="foot">작업 기록을 5초마다 바뀐 것만 읽어요.<br>Aside 데이터는 읽기만 해요.</div>
 </aside>
@@ -199,6 +217,14 @@ header .sync{margin-left:auto;font-size:12px;color:var(--sub)}
   <div id="cbBody"></div>
   <details><summary>허브로 가는 내용 그대로 보기</summary><pre id="cbPre"></pre></details>
   <div class="res" id="cbRes"></div>
+</div></div>
+<div class="msgs" id="msgs"></div>
+<div class="sheet" id="peers"><div class="box">
+  <h3>수업 보드 (참여자용)</h3><p>다른 대표님이 '수업 모두에게'로 연 방만 보여요. 메시지는 받는 사람 화면에 알림 카드로 떠요(자동 실행 없음).</p>
+  <div class="pg" id="pg"></div>
+  <label class="f" style="display:block;font-size:12px;color:var(--sub);font-weight:700;margin-top:12px">메시지 보내기 · 받는 사람 <select id="pTo" style="font:700 13px P,sans-serif;padding:6px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink)"></select></label>
+  <textarea id="pTx" maxlength="2000" placeholder="예: 오늘 만든 상세페이지 링크 공유해요 https://…"></textarea>
+  <div class="bt"><button class="main" id="pGo">보내기</button><button id="pX">닫기</button></div><div class="res" id="pRes"></div>
 </div></div>
 <div class="dr" id="dr"><div class="top" id="drTop"></div><div class="tb" id="drTb"></div><div class="list" id="drList"></div><div class="ft" id="drFt"></div></div>
 <div class="demo" id="demo">예시 데이터</div>
@@ -276,7 +302,7 @@ function render(){
     p.onclick=()=>openConv(a);p.innerHTML=`<div class="t"><i></i><span class="pa ${(D.avatarStyle==='emoji'||D.avatarStyle==='image')&&a.look&&a.look.emoji&&!(D.avatarStyle==='image'&&a.look.image)?'em':''}" style="background:${a.color}">${avIn(a)}</span>${esc(a.name)}</div><div class="r">${a.lead?'팀장':esc(a.tag||'팀 미지정')} · ${esc(a.model||'')}</div><div class="w">${esc(a.now)}</div>${a.pct!=null?`<div class="b"><span style="width:${a.pct}%"></span></div>`:''}`;stage.appendChild(p)});
   const teams={};r.agents.forEach(a=>{(teams[a.teamId||a.id]=teams[a.teamId||a.id]||[]).push(a)});
   const order=r.agents.filter(a=>a.lead).map(a=>a.id);
-  document.getElementById('roster').innerHTML=order.map(tid=>{const lead=r.agents.find(a=>a.id===tid);const mem=(teams[tid]||[]).filter(a=>a.id!==tid);return `<div class="rh">채팅 · ${esc(lead.team||lead.role)} <span style="font-weight:500">(팀장 1명 · 팀원 ${mem.length}명)</span></div>`+[lead,...mem].map(a=>`<div class="ag ${a.status}" data-id="${a.id}">${avBox(a)}<div><div class="nm">${esc(a.name)} <span>${tagHtml(a)}${esc(a.model||'')}</span></div><div class="ds">${esc(a.now)}</div></div><div class="tm">${a.status==='run'?'<b>일하는 중</b>':a.status==='done'?'끝남':'쉬는 중'}${ago(a.updated)}</div></div>`).join('')}).join('');
+  document.getElementById('roster').innerHTML=(!r.agents.length?'<div class="empty">아직 채팅이 없는 빈 방이에요. 왼쪽 \'지시 보내기\' → 이 방 → \'새 채팅\'으로 첫 직원을 만들 수 있어요.</div>':'')+order.map(tid=>{const lead=r.agents.find(a=>a.id===tid);const mem=(teams[tid]||[]).filter(a=>a.id!==tid);return `<div class="rh">채팅 · ${esc(lead.team||lead.role)} <span style="font-weight:500">(팀장 1명 · 팀원 ${mem.length}명)</span></div>`+[lead,...mem].map(a=>`<div class="ag ${a.status}" data-id="${a.id}">${avBox(a)}<div><div class="nm">${esc(a.name)} <span>${tagHtml(a)}${esc(a.model||'')}</span></div><div class="ds">${esc(a.now)}</div></div><div class="tm">${a.status==='run'?'<b>일하는 중</b>':a.status==='done'?'끝남':'쉬는 중'}${ago(a.updated)}</div></div>`).join('')}).join('');
   document.querySelectorAll('#roster .ag').forEach(el=>el.onclick=()=>openConv(r.agents.find(a=>a.id===el.dataset.id)));
   renderFeed(r);
 }
@@ -430,7 +456,7 @@ cpEl('cpGo').onclick=async()=>{const res=cpEl('cpRes');const text=cpEl('cpText')
 let CB=null;
 async function cbLoad(rooms,titles){if(DEMO)return {status:{joined:false,defaultHub:'https://aside-classboard.vercel.app'},preview:{note:'예시 화면이라 실제로 보내지 않아요'},local:true};
   const sv=document.getElementById('cbSite');const q=rooms?`?rooms=${encodeURIComponent(rooms.join(','))}&titles=${titles?'true':'false'}&site=${encodeURIComponent(sv?sv.value.trim():'')}`:'';const r=await fetch('api/classboard'+q,{cache:'no-store'});return r.json()}
-async function cbDot(){try{const j=await cbLoad();const s=j.status||{};const d=$cb('cbDot');d.className=s.joined&&s.enabled?(s.lastError?'err':'on'):'';if(j.local&&s.joined&&s.enabled&&s.showLook!==false)cbSyncLook(false,s)}catch(e){}}
+async function cbDot(){try{const j=await cbLoad();const s=j.status||{};const d=$cb('cbDot');d.className=s.joined&&s.enabled?(s.lastError?'err':'on'):'';$cb('peerBtn').style.display=s.joined?'flex':'none';if(j.local&&s.joined&&s.enabled&&s.showLook!==false)cbSyncLook(false,s)}catch(e){}}
 /* 꾸민 사무실: 지금 테마 배경(최대 1280px·260KB)과 명찰 그림(96px)을 작게 만들어 허브로. 그림이 같으면 안 올려요. */
 let LOOK_BUSY=false;
 const sha1hex=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-1',new TextEncoder().encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join('');
@@ -452,6 +478,9 @@ async function cbSyncLook(force,st){if(LOOK_BUSY||DEMO||!T||!crypto.subtle)retur
   }catch(e){}finally{LOOK_BUSY=false}}
 const $cb=id=>document.getElementById(id);
 function cbRoomsHtml(sel){const ps=(D.projects&&D.projects.length)?D.projects:D.rooms.map(r=>({id:r.id,name:r.name}));return '<div class="rooms2">'+ps.map(p=>`<label><input type="checkbox" class="cbr" value="${esc(p.id)}" ${sel.includes(p.id)?'checked':''}>${esc(p.name)}</label>`).join('')+'</div>'}
+function cbVisHtml(s){const ps=(D.projects&&D.projects.length)?D.projects:D.rooms.map(r=>({id:r.id,name:r.name}));const rv=s.roomVis||{},rt=s.roomTitles||{},rl=s.roomLook||{},rn=s.roomName||{};
+  return '<div class="vis">'+ps.map(p=>`<div class="vr" data-id="${esc(p.id)}"><b>${esc(p.name)}<input class="vn" maxlength="20" value="${esc(rn[p.id]||'')}" placeholder="보드에 보일 이름(선택)"></b><select class="vsel"><option value="off" ${!rv[p.id]?'selected':''}>안 보임</option><option value="teacher" ${rv[p.id]==='teacher'?'selected':''}>강사만</option><option value="class" ${rv[p.id]==='class'?'selected':''}>수업 모두에게</option></select><label><input type="checkbox" class="vt" ${rt[p.id]?'checked':''}>제목</label><label><input type="checkbox" class="vl" ${rl[p.id]!==false?'checked':''}>꾸미기</label></div>`).join('')+'</div>'}
+function cbVisVal(){const roomVis={},roomTitles={},roomLook={},roomName={};document.querySelectorAll('#cb .vr').forEach(el=>{const id=el.dataset.id;roomVis[id]=el.querySelector('.vsel').value;roomTitles[id]=el.querySelector('.vt').checked;roomLook[id]=el.querySelector('.vl').checked;const n=el.querySelector('.vn').value.trim();if(n)roomName[id]=n});return {roomVis,roomTitles,roomLook,roomName}}
 const cbSel=()=>[...document.querySelectorAll('.cbr:checked')].map(x=>x.value);
 async function cbPreview(){try{const j=await cbLoad(cbSel(),$cb('cbT')&&$cb('cbT').checked);$cb('cbPre').textContent=JSON.stringify(j.preview,null,1)}catch(e){}}
 async function openCB(){const j=await cbLoad();CB=j;const s=j.status||{};const b=$cb('cbBody');$cb('cbRes').textContent='';$cb('cbRes').className='res';
@@ -467,12 +496,12 @@ async function openCB(){const j=await cbLoad();CB=j;const s=j.status||{};const b
     $cb('cbJoin').onclick=()=>cbAct({action:'join',hub:$cb('cbHub').value,code:$cb('cbCode').value,name:$cb('cbName').value,rooms:cbSel(),showTitles:$cb('cbT').checked,site:$cb('cbSite').value.trim(),showLook:$cb('cbL').checked})}
   else{const t=s.lastSent?new Date(s.lastSent).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}):'아직';
     b.innerHTML=`<div class="stat">${s.enabled?'<b style="color:var(--run)">● 공유 중</b>':'<b>○ 꺼 둠</b>'} · 수업 코드 <b>${esc(s.code)}</b> · 이름 <b>${esc(s.name)}</b><br>마지막 전송 ${esc(t)}${s.lastError?'<br><span style="color:var(--boss)">'+esc(s.lastError)+'</span>':''}<br><small style="color:var(--sub)">30초마다 바뀐 것만 보내요(그대로면 2분에 한 번). 7일 지나면 허브에서 자동 삭제.</small></div>
-    <label class="f">보여줄 방(프로젝트)</label>${cbRoomsHtml(s.rooms||[])}
-    <label class="chk"><input type="checkbox" id="cbT" ${s.showTitles?'checked':''}> 작업 제목도 보이기</label>
+    <label class="f">방마다 공개 범위 (안 보임 · 강사만 · 수업 모두에게) / 작업 제목 / 꾸미기</label>${cbVisHtml(s)}
+    <label class="chk"><input type="checkbox" id="cbM" ${s.receiveMsgs!==false?'checked':''}> 수업 메시지 받기 (강사·다른 대표님이 보낸 메시지를 알림 카드로. 자동으로 Aside에 보내지 않아요)</label>
     <label class="chk"><input type="checkbox" id="cbL" ${s.showLook!==false?'checked':''}> 내 사무실 꾸미기도 보여주기 (배경 그림·색·명찰 그림)${s.lookAt?' · 마지막 올림 '+new Date(s.lookAt).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}):''}${s.lookError?' · <span style="color:var(--boss)">'+esc(s.lookError)+'</span>':''}</label>
     <label class="f">내 사이트 주소 (선택)<input type="text" id="cbSite" value="${esc(s.site||'')}" placeholder="https://… (비워 둬도 돼요)"></label>
     <div class="bt"><button class="main" id="cbSave">저장</button><button id="cbOnOff">${s.enabled?'공유 끄기':'공유 켜기'}</button><button id="cbLeave">나가기</button><button id="cbX">닫기</button></div>`;
-    $cb('cbSave').onclick=async()=>{await cbAct({action:'update',rooms:cbSel(),showTitles:$cb('cbT').checked,site:$cb('cbSite').value.trim(),showLook:$cb('cbL').checked});cbSyncLook(true)};
+    $cb('cbSave').onclick=async()=>{const v=cbVisVal();await cbAct({action:'update',...v,receiveMsgs:$cb('cbM').checked,site:$cb('cbSite').value.trim(),showLook:$cb('cbL').checked});cbSyncLook(true)};
     $cb('cbOnOff').onclick=()=>cbAct({action:'update',enabled:!s.enabled});
     $cb('cbLeave').onclick=()=>{if(confirm('수업 보드에서 나갈까요? 허브에 있던 내 요약도 지워요.'))cbAct({action:'leave'})}}
   const x=$cb('cbX');if(x)x.onclick=()=>$cb('cb').classList.remove('on');
@@ -486,5 +515,33 @@ async function cbAct(body){const res=$cb('cbRes');
   catch(e){res.className='res bad';res.textContent='처리하지 못했어요: '+e.message}}
 $cb('cbBtn').onclick=openCB;$cb('cb').onclick=e=>{if(e.target.id==='cb')$cb('cb').classList.remove('on')};
 setTimeout(cbDot,1500);setInterval(cbDot,30000);
+
+/* ---- 수업 메시지(알림 카드)·참여자 보드 ---- */
+const linkify=t=>esc(t).replace(/https:\/\/[^\s<>"']+/g,u=>`<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
+let INBOX_SEEN=new Set(JSON.parse(localStorage.getItem('cbSeen')||'[]'));
+async function cbMsgAct(body){const r=await fetch('api/classboard',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});return r.json().catch(()=>({}))}
+async function pollInbox(){if(DEMO)return;try{const j=await (await fetch('api/classboard/inbox',{cache:'no-store'})).json();const box=document.getElementById('msgs');
+  const ms=(j.messages||[]).filter(m=>!m.status&&!INBOX_SEEN.has(m.id)&&m.from!==j.me).slice(0,4);
+  box.innerHTML=ms.map(m=>`<div class="mc" data-id="${esc(m.id)}"><div class="h">📩 <b>${esc(m.fromName)}</b>${m.from==='teacher'?' (강사)':''} · ${new Date(m.ts).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})}${m.to==='all'?' · 모두에게':''}</div><div class="x">${linkify(m.text)}</div>
+    <div class="bb"><button class="main" data-a="aside">내 Aside에게 보내기</button><button data-a="read">읽음</button><button data-a="reply">답장</button><button data-a="block" title="이 사람 메시지 안 받기">차단</button></div></div>`).join('');
+  box.querySelectorAll('.mc').forEach(el=>{const m=ms.find(x=>x.id===el.dataset.id);el.querySelectorAll('button').forEach(b=>b.onclick=async()=>{const a=b.dataset.a;
+    if(a==='aside'){openCompose({});document.getElementById('cpText').value=m.text;cpCount();await cbMsgAct({action:'msgstatus',id:m.id,status:'started'})}
+    else if(a==='read'){await cbMsgAct({action:'msgstatus',id:m.id,status:'read'})}
+    else if(a==='reply'){await cbMsgAct({action:'msgstatus',id:m.id,status:'read'});openPeers(m.from)}
+    else if(a==='block'){if(m.from==='teacher'){alert('강사 메시지는 차단할 수 없어요');return}if(!confirm(m.fromName+'님 메시지를 더는 안 받을까요?'))return;await cbMsgAct({action:'block',from:m.from})}
+    INBOX_SEEN.add(m.id);localStorage.setItem('cbSeen',JSON.stringify([...INBOX_SEEN].slice(-300)));pollInbox()})})}catch(e){}}
+async function openPeers(to){const pg=document.getElementById('pg');pg.innerHTML='<div class="empty">불러오는 중…</div>';document.getElementById('peers').classList.add('on');document.getElementById('pRes').textContent='';
+  try{const j=await (await fetch('api/classboard/peers',{cache:'no-store'})).json();if(j.error)throw new Error(j.error);const ms=j.members||[];
+    pg.innerHTML=ms.map(m=>{const rs=(m.summary&&m.summary.rooms)||[];const run=rs.reduce((a,r)=>a+r.running,0),st=rs.reduce((a,r)=>a+r.staff,0);
+      return `<div class="pc"><h4>${esc(m.name)}${m.me?' <small>(나)</small>':''}</h4>${rs.length?rs.map(r=>`<div class="rr"><b>${esc(r.name)}</b> · ${r.running?r.running+'명 일하는 중':'쉬는 중'} · 직원 ${r.staff} · 오늘 ${r.doneToday}</div>`).join(''):'<div class="rr">수업에 공개한 방이 없어요</div>'}${m.summary&&m.summary.site?`<div class="rr"><a href="${esc(m.summary.site)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">사이트 열기 ↗</a></div>`:''}${m.me?'':`<button data-to="${esc(m.id)}">메시지</button>`}</div>`}).join('');
+    document.getElementById('pTo').innerHTML='<option value="all">모두에게</option>'+ms.filter(m=>!m.me).map(m=>`<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
+    if(to&&to!=='teacher')document.getElementById('pTo').value=to;
+    pg.querySelectorAll('button[data-to]').forEach(b=>b.onclick=()=>{document.getElementById('pTo').value=b.dataset.to;document.getElementById('pTx').focus()});
+  }catch(e){pg.innerHTML='<div class="empty">수업 보드를 불러오지 못했어요: '+esc(e.message)+'</div>'}}
+document.getElementById('pGo').onclick=async()=>{const t=document.getElementById('pTx').value.trim(),r=document.getElementById('pRes');if(!t){r.textContent='보낼 말을 적어 주세요';return}
+  const j=await cbMsgAct({action:'message',to:document.getElementById('pTo').value,text:t});r.className='res '+(j.ok?'ok':'bad');r.textContent=j.message||'';if(j.ok)document.getElementById('pTx').value=''};
+document.getElementById('pX').onclick=()=>document.getElementById('peers').classList.remove('on');
+document.getElementById('peerBtn').onclick=()=>openPeers();
+setInterval(pollInbox,30000);setTimeout(pollInbox,2500);
 load();setInterval(load,5000);
 </script></body></html>

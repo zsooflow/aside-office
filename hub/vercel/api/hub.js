@@ -29,7 +29,7 @@ export function sanitizeSummary(raw) {
       if (typeof m.av === "string" && /^[a-f0-9]{10}$/.test(m.av)) x.av = m.av;
       return x;
     });
-    rooms.push({ name: s(r.name, 40), staff: i(r.staff, 0, 999), running: i(r.running, 0, 999), done: i(r.done, 0, 999),
+    rooms.push({ name: s(r.name, 40), vis: r.vis === "class" ? "class" : "teacher", staff: i(r.staff, 0, 999), running: i(r.running, 0, 999), done: i(r.done, 0, 999),
                  idle: i(r.idle, 0, 999), doneToday: i(r.doneToday, 0, 9999), teams, members });
   }
   const out = { v: 1, rooms };
@@ -75,6 +75,35 @@ function sanitizeLook(raw) {
   if (total > 900_000) return { error: "그림이 모두 합쳐 너무 커요" };
   const hash = crypto.createHash("sha256").update(JSON.stringify([theme, bg && bg.b64, avatars])).digest("hex").slice(0, 16);
   return { theme, bg: bg ? "data:" + bg.mime + ";base64," + bg.b64 : null, avatars, hash };
+}
+
+
+// ---- 서로 메시지 ----
+const MSG_MAX = 2000, MSG_PER_MIN = 5, MSG_PER_DAY = 100;
+const classView = summ => ({ v: 1, rooms: (summ.rooms || []).filter(r => r.vis === "class"), ...(summ.site ? { site: summ.site } : {}) });
+async function sendMessage(code, fromId, fromName, to, text) {
+  text = String(text ?? "").replace(/\r/g, "").trim();
+  if (!text) return [400, { error: "보낼 말이 비어 있어요" }];
+  if (text.length > MSG_MAX) return [400, { error: "메시지는 2000자까지예요" }];
+  const [ids] = await redis(["SMEMBERS", "memset:" + code]);
+  let targets = to === "all" ? ids.filter(x => x !== fromId) : ids.filter(x => x === to);
+  if (!targets.length) return [404, { error: "받을 사람이 수업에 없어요" }];
+  if (fromId !== "teacher") {   // 받는 사람이 차단했으면 조용히 빼요
+    const bl = await redis(...targets.map(x => ["SISMEMBER", "block:" + x, fromId]));
+    targets = targets.filter((x, k) => !bl[k]);
+  }
+  const id = rand(12, "0123456789abcdef"), t = Date.now();
+  const msg = { id, code, from: fromId, fromName: s(fromName, 20) || "강사", to, text, ts: t };
+  const cmds = [["SET", "msg:" + id, JSON.stringify(msg), "EX", WEEK_S], ["LPUSH", "sent:" + code, id], ["LTRIM", "sent:" + code, 0, 299], ["EXPIRE", "sent:" + code, WEEK_S]];
+  for (const x of targets) cmds.push(["LPUSH", "inbox:" + x, id], ["LTRIM", "inbox:" + x, 0, 99], ["EXPIRE", "inbox:" + x, WEEK_S]);
+  await redis(...cmds);
+  return [200, { ok: true, id, delivered: targets.length }];
+}
+async function rateOk(id) {
+  const minute = Math.floor(Date.now() / 60000), day = new Date().toISOString().slice(0, 10);
+  const [a, b] = await redis(["INCR", "mrm:" + id + ":" + minute], ["INCR", "mrd:" + id + ":" + day]);
+  await redis(["EXPIRE", "mrm:" + id + ":" + minute, 120], ["EXPIRE", "mrd:" + id + ":" + day, 90000]);
+  return a <= MSG_PER_MIN && b <= MSG_PER_DAY;
 }
 
 async function redis(...cmds) {
@@ -142,13 +171,30 @@ export default async function handler(req, res) {
         if (!c) return send(res, 404, { error: "없는 수업 코드예요" });
         let members = [];
         if (ids.length) {
-          const [vals, metas] = await redis(["MGET", ...ids.map(x => "mem:" + x)], ["MGET", ...ids.map(x => "lookmeta:" + x)]);
+          const [vals, metas, ...sts] = await redis(["MGET", ...ids.map(x => "mem:" + x)], ["MGET", ...ids.map(x => "lookmeta:" + x)], ...ids.map(x => ["HVALS", "mst:" + x]));
           const gone = [];
-          ids.forEach((x, k) => { const m = parse(vals[k]); if (m) members.push({ id: m.id, name: m.name, summary: m.summary || {}, joined: m.joined, updated: m.updated, look: parse(metas[k]) }); else gone.push(x); });
+          ids.forEach((x, k) => { const m = parse(vals[k]); if (m) { const v = sts[k] || []; members.push({ id: m.id, name: m.name, summary: m.summary || {}, joined: m.joined, updated: m.updated, look: parse(metas[k]),
+            msg: { read: v.filter(z => z === "read").length, started: v.filter(z => z === "started").length, declined: v.filter(z => z === "declined").length } }); } else gone.push(x); });
           if (gone.length) await redis(["SREM", "memset:" + code, ...gone]);
         }
         members.sort((a, b) => a.joined - b.joined);
         return send(res, 200, { class: c, now: t, members });
+      }
+      if (path === "/api/admin/message" && method === "POST") {
+        const code = s(body.code, 12).toUpperCase();
+        if (!(await redis(["EXISTS", "cls:" + code]))[0]) return send(res, 404, { error: "없는 수업 코드예요" });
+        const [st, r] = await sendMessage(code, "teacher", body.fromName || "강사", s(body.to, 20) || "all", body.text);
+        return send(res, st, r);
+      }
+      if (path === "/api/admin/messages" && method === "GET") {
+        const code = (u.searchParams.get("code") || "").toUpperCase();
+        const [ids] = await redis(["LRANGE", "sent:" + code, 0, 99]);
+        const vals = ids.length ? (await redis(["MGET", ...ids.map(x => "msg:" + x)]))[0] : [];
+        return send(res, 200, { messages: vals.map(parse).filter(Boolean) });
+      }
+      if (path === "/api/admin/message" && method === "DELETE") {
+        await redis(["DEL", "msg:" + (u.searchParams.get("id") || "")]);
+        return send(res, 200, { ok: true });
       }
       if (path === "/api/admin/look" && method === "GET") {
         const id = u.searchParams.get("id") || "";
@@ -160,7 +206,7 @@ export default async function handler(req, res) {
       if (path === "/api/admin/member" && method === "DELETE") {
         const id = u.searchParams.get("id") || "";
         const [mv] = await redis(["GET", "mem:" + id]); const m = parse(mv);
-        if (m) await redis(["DEL", "mem:" + id, "key:" + m.keyHash, "look:" + id, "lookmeta:" + id], ["SREM", "memset:" + m.code, id]);
+        if (m) await redis(["DEL", "mem:" + id, "key:" + m.keyHash, "look:" + id, "lookmeta:" + id, "inbox:" + id, "mst:" + id, "block:" + id], ["SREM", "memset:" + m.code, id]);
         return send(res, 200, { ok: true });
       }
       if (path === "/api/admin/class" && method === "DELETE") {
@@ -186,6 +232,53 @@ export default async function handler(req, res) {
                   ["SADD", "memset:" + code, id], ["EXPIREAT", "memset:" + code, Math.ceil(c.expires / 1000)]);
       return send(res, 200, { member: id, key, code });
     }
+    if (["/api/class/board", "/api/message", "/api/inbox", "/api/inbox/status", "/api/block", "/api/class/look"].includes(path)) {
+      if (!auth.startsWith("Bearer ")) return send(res, 401, { error: "쓰기 키가 필요해요" });
+      const [mid] = await redis(["GET", "key:" + sha(auth.slice(7).trim())]);
+      const [mv] = mid ? await redis(["GET", "mem:" + mid]) : [null];
+      const me = parse(mv);
+      if (!me) return send(res, 401, { error: "쓰기 키가 맞지 않아요" });
+      if (path === "/api/class/board" && method === "GET") {   // 참여자용: 다른 사람은 '수업 모두에게' 방만
+        const [ids] = await redis(["SMEMBERS", "memset:" + me.code]);
+        const [vals, metas] = ids.length ? await redis(["MGET", ...ids.map(x => "mem:" + x)], ["MGET", ...ids.map(x => "lookmeta:" + x)]) : [[], []];
+        const members = [];
+        ids.forEach((x, k) => { const m = parse(vals[k]); if (!m) return; const cv = classView(m.summary || {});
+          members.push({ id: m.id, name: m.name, me: m.id === me.id, summary: cv, updated: m.updated, joined: m.joined, look: cv.rooms.length ? parse(metas[k]) : null }); });
+        members.sort((a, b) => a.joined - b.joined);
+        return send(res, 200, { code: me.code, now: t, members });
+      }
+      if (path === "/api/class/look" && method === "GET") {
+        const id = u.searchParams.get("id") || "";
+        const [mv2, lv] = await redis(["GET", "mem:" + id], ["GET", "look:" + id]);
+        const m2 = parse(mv2), l = parse(lv);
+        if (!m2 || m2.code !== me.code || !l || !classView(m2.summary || {}).rooms.length) return send(res, 404, { error: "볼 수 있는 그림이 없어요" });
+        return send(res, 200, l);
+      }
+      if (path === "/api/message" && method === "POST") {
+        if (!(await rateOk(me.id))) return send(res, 429, { error: "메시지는 1분에 5개, 하루 100개까지예요" });
+        const [st, r] = await sendMessage(me.code, me.id, me.name, s(body.to, 20) || "all", body.text);
+        return send(res, st, r);
+      }
+      if (path === "/api/inbox" && method === "GET") {
+        const [ids, stm] = await redis(["LRANGE", "inbox:" + me.id, 0, 99], ["HGETALL", "mst:" + me.id]);
+        const vals = ids.length ? (await redis(["MGET", ...ids.map(x => "msg:" + x)]))[0] : [];
+        const sm = {}; for (let k = 0; k < (stm || []).length; k += 2) sm[stm[k]] = stm[k + 1];
+        return send(res, 200, { messages: vals.map(parse).filter(Boolean).map(m => ({ id: m.id, from: m.from, fromName: m.fromName, to: m.to, text: m.text, ts: m.ts, status: sm[m.id] || "" })) });
+      }
+      if (path === "/api/inbox/status" && method === "POST") {
+        const st = ["read", "started", "declined"].includes(body.status) ? body.status : null;
+        if (!st || !/^[a-f0-9]{12}$/.test(body.id || "")) return send(res, 400, { error: "형식이 이상해요" });
+        await redis(["HSET", "mst:" + me.id, body.id, st], ["EXPIRE", "mst:" + me.id, WEEK_S]);
+        return send(res, 200, { ok: true });
+      }
+      if (path === "/api/block" && method === "POST") {
+        const who = s(body.from, 20);
+        if (!/^[a-f0-9]{16}$/.test(who)) return send(res, 400, { error: "형식이 이상해요" });
+        await redis([body.unblock ? "SREM" : "SADD", "block:" + me.id, who], ["EXPIRE", "block:" + me.id, WEEK_S]);
+        return send(res, 200, { ok: true });
+      }
+      return send(res, 404, { error: "없는 주소예요" });
+    }
     if ((path === "/api/summary" && method === "PUT") || (path === "/api/me" && method === "DELETE") || path === "/api/look") {
       if (!auth.startsWith("Bearer ")) return send(res, 401, { error: "쓰기 키가 필요해요" });
       const kh = sha(auth.slice(7).trim());
@@ -210,7 +303,7 @@ export default async function handler(req, res) {
       }
       if (path === "/api/look") return send(res, 404, { error: "없는 주소예요" });
       if (method === "DELETE") {
-        await redis(["DEL", "mem:" + id, "key:" + kh, "look:" + id, "lookmeta:" + id], ["SREM", "memset:" + m.code, id]);
+        await redis(["DEL", "mem:" + id, "key:" + kh, "look:" + id, "lookmeta:" + id, "inbox:" + id, "mst:" + id, "block:" + id], ["SREM", "memset:" + m.code, id]);
         return send(res, 200, { ok: true, deleted: true });
       }
       const [okRate] = await redis(["SET", "rl:" + id, "1", "NX", "PX", MIN_PUT_GAP_MS]);
