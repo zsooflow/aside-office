@@ -1,0 +1,4 @@
+/* 영상 편집실: 어두운 편집실 + 녹화(REC) 빨강 */
+.plate{background:rgba(12,14,19,.94);border-color:rgba(255,255,255,.16)}
+.stage{background:#06070a;box-shadow:inset 0 0 0 2px rgba(255,77,94,.25)}
+.stage:before{content:"● REC";position:absolute;z-index:2;left:14px;top:12px;font:800 12px P,sans-serif;color:#ff4d5e;letter-spacing:1px}

@@ -139,18 +139,22 @@ async function loadTheme(name){
   if(t.css){themeLink=document.createElement('link');themeLink.rel='stylesheet';themeLink.href=base+t.css;document.head.appendChild(themeLink)}
   document.querySelector('meta[name=theme-color]').content=(t.colors&&t.colors.bg)||'#10142e';
 }
+function wantTheme(){ // 방마다 테마: 주소 ?theme= > 이 방에서 고른 것 > teams.json rooms.<방>.theme > 기본
+  const r=(D.rooms||[]).find(x=>x.id===cur)||(D.rooms||[])[0];const id=r?r.id:'';
+  return qs.get('theme')||localStorage.getItem('theme:'+id)||(r&&r.theme)||localStorage.getItem('theme')||D.theme||'pixel'}
 async function loadThemeList(){
   const sel=document.getElementById('themeSel');let list=[];
   try{list=await (await fetch('themes/list.json',{cache:'no-store'})).json();}catch(e){}
   if(!list.length)list=[{id:'pixel',name:'픽셀 사무실'}];
   sel.innerHTML=list.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
   sel.value=T?T.id:'pixel';
-  sel.onchange=async()=>{localStorage.setItem('theme',sel.value);await loadTheme(sel.value);render()};
+  sel.onchange=async()=>{localStorage.setItem('theme:'+cur,sel.value);await loadTheme(sel.value);render()};
 }
 async function load(){
   try{const r=await fetch('api/state',{cache:'no-store'});if(!r.ok)throw 0;D=await r.json();}
   catch(e){const r=await fetch('demo-data.json',{cache:'no-store'});D=await r.json();const sh=Date.now()-D.syncedAt;D.rooms.forEach(r=>{r.agents.forEach(a=>a.updated+=sh);r.comments.forEach(c=>c.ts+=sh)});D.syncedAt=Date.now();document.getElementById('demo').style.display='block';}
-  if(!T){await loadTheme(qs.get('theme')||localStorage.getItem('theme')||D.theme||'pixel');loadThemeList();}
+  if(!T){await loadTheme(wantTheme());loadThemeList();}
+  else if(wantTheme()!==T.id){await loadTheme(wantTheme());const s=document.getElementById('themeSel');if(s)s.value=T.id;}
   if(D.sendLink){const s=document.getElementById('send');s.href=D.sendLink;s.style.display='block'}
   render();
 }
@@ -171,7 +175,7 @@ function render(){
   const vis=lesson.checked?D.rooms.filter(r=>r.id===cur):D.rooms;
   const rooms=document.getElementById('rooms');
   rooms.innerHTML='<div class="rl">방 (프로젝트)</div>'+vis.map(r=>{const run=r.agents.filter(a=>a.status==='run').length;return `<div class="room ${r.id===cur?'on':''}" data-id="${esc(r.id)}">${esc(r.name)}<span class="n"><i class="${run?'':'off'}"></i>${run?run+'명 일하는 중':r.agents.length+'명'}</span></div>`}).join('');
-  rooms.querySelectorAll('.room').forEach(el=>el.onclick=()=>{cur=el.dataset.id;localStorage.setItem('room',cur);render()});
+  rooms.querySelectorAll('.room').forEach(el=>el.onclick=async()=>{cur=el.dataset.id;localStorage.setItem('room',cur);if(T&&wantTheme()!==T.id){await loadTheme(wantTheme());const s=document.getElementById('themeSel');if(s)s.value=T.id;}render()});
   const r=D.rooms.find(x=>x.id===cur);
   document.getElementById('rname').textContent=r.name;
   const run=r.agents.filter(a=>a.status==='run').length,done=r.agents.filter(a=>a.status==='done').length;

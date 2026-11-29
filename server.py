@@ -92,6 +92,17 @@ def split_tag(title):
         return m.group(1).strip(), (m.group(2).strip() or m.group(1).strip())
     return None, (title or "작업").strip()
 
+def room_cfg(T, pid):
+    return (T.get("rooms") or {}).get(pid) or {}
+
+def team_by_rules(T, pid, title):
+    """사람이 teams.json rooms.<프로젝트>.rules 에 적은 단어 규칙으로만 팀을 정해요. 위에 적은 팀부터 확인. 자동 추측 없음."""
+    for team, words in (room_cfg(T, pid).get("rules") or {}).items():
+        for w in words or []:
+            if w and w in (title or ""):
+                return team
+    return None
+
 def lead_cfg(T, pid):
     base = dict(T.get("lead") or {})
     base.update(((T.get("rooms") or {}).get(pid) or {}).get("lead") or {})
@@ -218,6 +229,15 @@ def build_state():
             continue
         roots = [r for r in sess if not r["parent_id"]]
         kids = [r for r in sess if r["parent_id"]]
+        # 팀원은 최근인데 팀장 채팅이 기간(hours) 밖이면, 그 채팅도 실제 마지막 시각 그대로 '쉬는 중' 팀장으로 보여줘요
+        have = {r["id"] for r in roots}
+        missing = sorted({k["parent_id"] for k in kids} - have)
+        if missing:
+            q = ",".join("?" * len(missing))
+            roots += db.execute(
+                f"select id,project_id,parent_id,title,status,created_at,updated_at,trigger,model from sessions "
+                f"where id in ({q}) and project_id=? and archived_at is null and coalesce(incognito,0)=0 and coalesce(ephemeral,0)=0",
+                (*missing, pid)).fetchall()
         T = load_teams()
         known = set((T.get("teams") or {}).keys())
         lc = lead_cfg(T, pid)
@@ -227,13 +247,14 @@ def build_state():
         for i, r in enumerate(roots_sorted):
             # 팀장 = 프로젝트 안의 채팅 하나. 이름은 teams.json의 lead.name (기본 '팀장')
             name = lc["name"] if len(roots_sorted) == 1 or i == 0 else f"{lc['name']} {i + 1}"
-            msgs = tail_messages(r["id"], (r["created_at"] - 5) * 1000)
+            msgs_all = tail_messages(r["id"], (r["created_at"] - 5) * 1000)
+            msgs = [m for m in msgs_all if m.get("timestamp", 0) >= since * 1000]   # 대화 목록은 기간 안 것만
             running = r["status"] == "running"
             agents.append({"id": r["id"], "name": name, "team": short_title(r["title"], 18), "teamId": r["id"],
                            "tag": None, "model": model_of(r), "role": r["title"], "lead": True,
                            "look": look_of(T, None, r["title"], True, pid),
                            "status": "run" if running else ("done" if now - r["updated_at"] < 6 * 3600 else "idle"),
-                           "now": now_doing(msgs, running), "updated": int(r["updated_at"] * 1000), "pct": None})
+                           "now": now_doing(msgs_all, running), "updated": int(r["updated_at"] * 1000), "pct": None})
             for m in msgs[-80:]:
                 tx = text_of(m)
                 if m["role"] == "user" and clean(tx):
@@ -243,6 +264,8 @@ def build_state():
         for k in sorted(kids, key=lambda x: -x["updated_at"]):
             # 팀원 = 채팅이 맡긴 하위 작업. 제목이 '[팀명] 작업명'이면 그 팀, 아니면 '팀 미지정'
             tag, task = split_tag(k["title"])
+            if not tag:                # [팀명]이 없으면 사람이 적은 단어 규칙으로만 (없으면 팀 미지정)
+                tag = team_by_rules(T, pid, k["title"])
             key = (k["parent_id"], tag) if tag else (k["parent_id"], "#" + k["id"])
             if key in latest:          # 같은 팀은 가장 최근 작업 한 명만 자리에 앉혀요
                 older += 1
@@ -280,7 +303,7 @@ def build_state():
         for i, a in enumerate(agents):
             a["seat"] = i if i < 6 else None
         comments.sort(key=lambda c: c["ts"])
-        rooms.append({"id": pid, "name": pname, "agents": agents, "comments": comments[-CFG["max_comments"]:], "older": older})
+        rooms.append({"id": pid, "name": pname, "theme": room_cfg(T, pid).get("theme") or None, "agents": agents, "comments": comments[-CFG["max_comments"]:], "older": older})
     rooms.sort(key=lambda r: -max([a["updated"] for a in r["agents"]] or [0]))
     db.close()
     T = load_teams()
