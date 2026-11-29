@@ -700,7 +700,9 @@ def send_to_session(sid, mode, text):
     except Exception as e:
         return False, f"Aside CLI를 실행하지 못했어요: {e}"
     out = (p.stdout + p.stderr).strip()
-    ok = p.returncode == 0 or (mode == "resume" and "timed out" in out.lower())
+    low = out.lower()
+    # resume은 --timeout 3s로 '기다리기만 멈추고' 작업은 계속 돌아가요. 이 경우는 성공이에요.
+    ok = p.returncode == 0 or (mode == "resume" and any(k in low for k in ("timed out", "stopped waiting", "keeps running")))
     return ok, (out[-400:] if ok else korean_cli_error(out))
 
 def korean_cli_error(out):
