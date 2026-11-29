@@ -41,6 +41,19 @@ s, b, _ = req(f"/api/history?id={ag}&limit=10"); ok("대화 불러오기 200", s
 s, b, _ = req(f"/api/search?room={room.get('id','')}&q=%EC%98%81%EC%83%81"); ok("방 대화 검색 200", s == 200 and "hits" in json.loads(b or b"{}"))
 ok("밖에서 코드 없이 대화 불러오기 막힘 401", req(f"/api/history?id={ag}", REMOTE)[0] == 401)
 ok("밖에서 코드 없이 검색 막힘 401", req("/api/search?room=x&q=a", REMOTE)[0] == 401)
+# 지시 보내기 API: 실제 전송은 안 해요 (401·400·409에서 멈추는 경우만 시험)
+J = {"Content-Type": "application/json"}
+post = lambda body, h=None: req("/api/compose", {**J, **(h or {})}, json.dumps(body).encode())[0]
+ok("보내기: 밖에서 코드 없이 401", post({"room": room.get("id"), "target": "new", "text": "x"}, REMOTE) == 401)
+ok("보내기: 빈 내용 400", post({"room": room.get("id"), "target": "new", "text": ""}) == 400)
+ok("보내기: 없는 방 400", post({"room": "no-such-room", "target": "new", "text": "x"}) == 400)
+ok("보내기: 잘못된 방식 400", post({"room": room.get("id"), "target": "new", "text": "x", "mode": "boom"}) == 400)
+ok("보내기: 없는 채팅 400", post({"room": room.get("id"), "target": "NOPE000000", "text": "x"}) == 400)
+ok("보내기: 너무 긴 글 400", post({"room": room.get("id"), "target": "new", "text": "가" * 5000}) == 400)
+ok("보내기: JSON 아님 400", req("/api/compose", J, b"not json")[0] == 400)
+ok("보내기: 밖에서는 확인 단계 409 (보내지 않음)", post({"room": room.get("id"), "target": "new", "text": "x"}, {**REMOTE, "Cookie": ck}) == 409)
+ok("보내기(직원): 밖에서 코드 없이 401", req("/api/send", {**J, **REMOTE}, b'{"id":"abcdef","mode":"queue","text":"x"}')[0] == 401)
+ok("보내기(직원): 잘못된 입력 400", req("/api/send", J, b'{"id":"!","mode":"queue","text":"x"}')[0] == 400)
 bad = [n for n, c in checks if not c]
 print(f"\n{len(checks) - len(bad)}/{len(checks)} 통과")
 sys.exit(1 if bad else 0)

@@ -75,9 +75,34 @@ Aside에게 맡겨도 돼요:
 | `hours` | 최근 몇 시간 안의 작업만 볼지 (기본 48) |
 | `theme` | 테마 폴더 이름 (기본 pixel) |
 | `access_key` | 폰에서 볼 때 필요한 키. 자동 생성 |
-| `send_link` | 왼쪽 아래 링크 버튼 (예: 내 텔레그램 봇 주소) |
-| `allow_send` | 직원 카드에서 지시 보내기 켜기/끄기 (기본 켬) |
-| `aside_cli` | Aside CLI 위치 (기본: ~/.aside/cli/Aside CLI.app/Contents/MacOS/aside) |
+| `send_link` | (선택) '지시 보내기' 아래 작은 보조 링크 (예: 내 텔레그램 봇 주소) |
+| `allow_send` | 앱 안 지시 보내기 켜기/끄기 (기본 켬) |
+| `aside_cli` | Aside CLI 위치. 비우면 자동(맥 `~/.aside/cli/Aside CLI.app/Contents/MacOS/aside`, 윈도우 `%LOCALAPPDATA%\Aside\CLI\current\aside.exe`) |
+| `daemon_url` | Aside 앱 안 daemon 주소 (기본 `http://127.0.0.1:21420`). 새 채팅 만들 때 써요 |
+| `max_send_chars` | 한 번에 보낼 수 있는 글자 수 (기본 4000) |
+
+## 지시 보내기
+
+왼쪽 **지시 보내기**를 누르면 앱 안에 작성 창이 떠요. (직원 대화창의 '이 직원에게 지시 보내기'도 같은 창이에요)
+
+1. **방(프로젝트)** 고르기
+2. **보낼 곳**: 이 방의 팀장 채팅 중 하나, 또는 **+ 새 채팅(새 팀장 만들기)**
+3. **팀(선택)**: 고르면 내용 앞에 `[팀명] `이 붙어요 (`teams.json` 팀 목록)
+4. **보내는 방식**은 저절로 골라져요: 일하는 중이면 '지금 단계 끝나면' 또는 '바로 끼어들기', 쉬는 중이면 '쉬는 채팅 깨우기', 새 채팅이면 '새 채팅 시작'
+5. **보내기** → 결과가 바로 떠요. 새 채팅이면 몇 초 뒤 그 방에 팀장이 한 명 늘어요.
+
+어떻게 보내나요
+- 기존 채팅: Aside CLI 공식 명령 `aside session queue / steer / resume`.
+- 새 채팅: Aside 앱 안 daemon의 공식 API(`sessions.create`, 프로젝트 지정)로 빈 채팅을 만든 뒤 `aside session resume`으로 첫 지시를 보내요.
+  daemon 로그인은 설치된 Aside CLI가 하고, 이 서버는 짧은 접속 토큰만 메모리에 들고 있어요. Aside 데이터베이스에 직접 쓰지 않아요.
+- 모델·권한은 Aside 기본값 그대로예요. 바꾸지 않아요.
+- Aside 앱(daemon)에 못 붙으면 예비로 `aside exec`로 새 채팅을 시작해요. 이때는 프로젝트를 정할 수 없어서 '프로젝트 없음'에 생긴다고 알려 줘요.
+
+안전
+- 접속 코드가 맞는 요청만 보낼 수 있어요. 폰·다른 기기(Tailscale)에서 보내면 **확인 단계가 한 번 더** 떠요("이대로 보낼까요?").
+- 한 번에 4000자까지. 잘못된 입력은 보내지 않고 이유를 한국어로 알려 줘요.
+- 맥은 서버를 '터미널'이나 자동 실행(launchd)으로 켜야 Aside 로그인 확인(열쇠고리)이 돼요.
+- 공개 예시(가짜 데이터)에서는 창은 보이지만 **실제로 보내지 않아요**.
 
 ## 사무실 여러 개와 팀 만들기
 
@@ -163,9 +188,10 @@ Aside에게 이렇게 시키면 돼요:
 
 ## 안전
 
-- 지시는 Aside CLI 공식 명령(`aside session queue / steer / resume`)으로만 보내요. Aside 데이터베이스에 직접 쓰지 않아요.
+- 지시는 Aside CLI 공식 명령(`aside session queue / steer / resume`)으로, 새 채팅은 Aside daemon 공식 API(`sessions.create`)로만 만들어요. Aside 데이터베이스에 직접 쓰지 않아요.
+- 밖(폰·다른 기기)에서 보내는 지시는 서버가 확인 단계를 한 번 더 요구해요.
 - 폰에서 열 때 접근 키가 필요해요. 공개 인터넷에 그대로 열지 마세요.
 
 ## 라이선스
 
-코드: MIT. 글꼴: Pretendard (SIL Open Font License, `web/fonts/OFL.txt`). 픽셀 사무실 그림과 `web/avatars/` 직원 그림(사무실 그림에서 잘라낸 것)은 AI로 만든 예시 그림이에요.
+코드: MIT. 새 채팅용 daemon 접속 방식(`aside_daemon.py`)은 [aside-relay](https://github.com/mym0404/aside-relay)(MIT, [aside-remote](https://github.com/esc5221/aside-remote)에서 파생)의 `daemon.py`를 참고해 파이썬 기본 모듈로 다시 썼어요. 자세한 출처는 `NOTICE`. 글꼴: Pretendard (SIL Open Font License, `web/fonts/OFL.txt`). 픽셀 사무실 그림과 `web/avatars/` 직원 그림(사무실 그림에서 잘라낸 것)은 AI로 만든 예시 그림이에요.

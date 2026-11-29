@@ -11,6 +11,7 @@ Aside 데이터에는 절대 쓰지 않습니다. 파이썬 기본 모듈만 씁
 import json, os, re, sqlite3, time, glob, secrets, socket, subprocess, threading, hashlib, heapq
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
+import aside_daemon
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
@@ -28,7 +29,10 @@ DEFAULT_CFG = {
     "access_key": "",       # 비우면 처음 실행 때 자동 생성 (폰에서 볼 때 필요)
     "send_link": "",        # 지시 보내기 버튼 링크 (예: 텔레그램 봇 t.me/...)
     "allow_send": True,      # 화면에서 직원에게 지시 보내기 (Aside CLI 공식 명령 사용)
-    "aside_cli": "$HOME/.aside/cli/Aside CLI.app/Contents/MacOS/aside",
+    "aside_cli": "",         # 비우면 자동으로 찾아요 (맥 ~/.aside/cli/…/aside, 윈도우 %LOCALAPPDATA%\\Aside\\CLI\\current\\aside.exe)
+    "daemon_url": "http://127.0.0.1:21420",   # Aside 앱 안의 daemon (새 채팅 만들 때)
+    "aside_account": "",     # 비우면 aside_dir 끝 번호로 (…/u/0 → u0)
+    "max_send_chars": 4000,
     "local_no_login": True,  # 이 컴퓨터에서 localhost로 열 때는 접속 코드 없이 (Tailscale·와이파이로 들어오면 코드 필요)
 }
 
@@ -57,6 +61,8 @@ def load_cfg():
     if env.get("OFFICE_HOST"): cfg["host"] = env["OFFICE_HOST"]
     if env.get("ASIDE_USER_DIR"): cfg["aside_dir"] = env["ASIDE_USER_DIR"]
     if env.get("ASIDE_CLI"): cfg["aside_cli"] = env["ASIDE_CLI"]
+    if env.get("OFFICE_DAEMON_URL") or os.environ.get("ASIDE_DAEMON_URL"):
+        cfg["daemon_url"] = env.get("OFFICE_DAEMON_URL") or os.environ["ASIDE_DAEMON_URL"]
     if env.get("OFFICE_LOCAL_NO_LOGIN"): cfg["local_no_login"] = env["OFFICE_LOCAL_NO_LOGIN"] not in ("0", "false", "no")
     tf = env.get("OFFICE_TOKEN_FILE", TOKEN_FILE)
     if os.path.isfile(tf):
@@ -67,6 +73,11 @@ def load_cfg():
         cfg["access_key"] = secrets.token_urlsafe(9)
         json.dump(cfg, open(CFG_PATH, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
     cfg["aside_dir"] = os.path.expanduser(os.path.expandvars(cfg["aside_dir"]))
+    cli = os.path.expanduser(os.path.expandvars(cfg.get("aside_cli") or ""))
+    cfg["aside_cli"] = cli if cli and os.path.isfile(cli) else aside_daemon.default_cli()
+    if not cfg.get("aside_account"):
+        tail = os.path.basename(os.path.normpath(cfg["aside_dir"]))
+        cfg["aside_account"] = "u" + tail if tail.isdigit() else "u0"
     return cfg
 
 CFG = load_cfg()
@@ -102,6 +113,14 @@ def team_by_rules(T, pid, title):
             if w and w in (title or ""):
                 return team
     return None
+
+def room_team_names(T, pid):
+    """이 방에서 고를 수 있는 팀: 방 rules에 적은 팀이 있으면 그것, 없으면 teams.json 팀 중 다른 방 전용 팀을 뺀 것."""
+    own = list((room_cfg(T, pid).get("rules") or {}).keys())
+    if own:
+        return own
+    others = {t for p, rc in (T.get("rooms") or {}).items() if p != pid for t in ((rc or {}).get("rules") or {})}
+    return [t for t in (T.get("teams") or {}) if t not in others]
 
 def lead_cfg(T, pid):
     base = dict(T.get("lead") or {})
@@ -428,11 +447,13 @@ def build_state():
         for i, a in enumerate(agents):
             a["seat"] = i if i < 6 else None
         comments.sort(key=lambda c: c["ts"])
-        rooms.append({"id": pid, "name": pname, "theme": room_cfg(T, pid).get("theme") or None, "agents": agents, "comments": comments[-CFG["max_comments"]:], "older": older})
+        tnames = room_team_names(T, pid)
+        rooms.append({"id": pid, "name": pname, "theme": room_cfg(T, pid).get("theme") or None, "teamNames": tnames, "agents": agents, "comments": comments[-CFG["max_comments"]:], "older": older})
     rooms.sort(key=lambda r: -max([a["updated"] for a in r["agents"]] or [0]))
     db.close()
     T = load_teams()
-    return {"syncedAt": int(now * 1000), "rooms": rooms, "theme": CFG["theme"], "avatarStyle": T.get("avatar_style", "initial"), "sendLink": CFG["send_link"], "canSend": bool(CFG.get("allow_send"))}
+    return {"syncedAt": int(now * 1000), "rooms": rooms, "theme": CFG["theme"], "avatarStyle": T.get("avatar_style", "initial"), "sendLink": CFG["send_link"], "canSend": bool(CFG.get("allow_send")),
+            "projects": [{"id": k, "name": v} for k, v in projects.items() if room_allowed(k)], "maxChars": CFG["max_send_chars"]}
 
 
 # ---- 대화 불러오기·검색 (읽기 전용) ----
@@ -662,22 +683,134 @@ def send_to_session(sid, mode, text):
         return False, "mode는 queue, steer, resume 중 하나"
     if not re.fullmatch(r"[A-Za-z0-9_-]{6,64}", sid or ""):
         return False, "작업 id가 이상해요"
-    text = (text or "").strip()[:2000]
+    text = (text or "").strip()[: CFG["max_send_chars"]]
     if not text:
         return False, "보낼 말이 비어 있어요"
-    cli = os.path.expandvars(CFG["aside_cli"])
+    cli = CFG["aside_cli"]
+    if not os.path.isfile(cli):
+        return False, "Aside CLI를 찾지 못했어요. Aside 앱 설정에서 CLI를 설치해 주세요."
     cmd = [cli, "session", mode, sid, text]
     if mode == "resume":
         cmd[3:3] = ["--timeout", "3s"]
     if mode in ("queue", "steer"):
         cmd[3:3] = ["--host", "local"]
+    kw = {"creationflags": 0x08000000} if os.name == "nt" else {}
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=40)
+        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=40, **kw)
     except Exception as e:
-        return False, str(e)
+        return False, f"Aside CLI를 실행하지 못했어요: {e}"
     out = (p.stdout + p.stderr).strip()
     ok = p.returncode == 0 or (mode == "resume" and "timed out" in out.lower())
-    return ok, out[-400:]
+    return ok, (out[-400:] if ok else korean_cli_error(out))
+
+def korean_cli_error(out):
+    o = (out or "").lower()
+    if "keychain" in o or "sign daemon auth" in o or "local authentication" in o:
+        return "Aside 로그인 확인(맥 열쇠고리)이 안 됐어요. 서버를 '터미널'이나 자동 실행으로 다시 켜 주세요."
+    if "not found" in o or "no session" in o:
+        return "그 채팅을 Aside에서 찾지 못했어요. 지워졌거나 보관됐을 수 있어요."
+    if "connect" in o or "econnrefused" in o or "daemon" in o:
+        return "Aside 앱(daemon)에 연결하지 못했어요. Aside 앱을 켜 주세요."
+    if "running" in o and "already" in o:
+        return "그 채팅이 이미 일하는 중이에요. '지금 단계 끝나면'이나 '바로 끼어들기'로 보내 주세요."
+    return "보내지 못했어요: " + mask(out[-300:] or "원인을 알 수 없어요")
+
+_DAEMON = None
+def daemon_client():
+    global _DAEMON
+    if _DAEMON is None:
+        _DAEMON = aside_daemon.DaemonClient(CFG["aside_cli"], CFG["daemon_url"], CFG["aside_account"])
+    return _DAEMON
+
+class BadInput(Exception):
+    pass
+
+def compose_send(body, is_local):
+    """앱 안 작성 창에서 보내기. 반환: (http 상태, 결과 dict)"""
+    if not CFG.get("allow_send"):
+        return 403, {"ok": False, "message": "이 사무실은 보내기를 꺼 두었어요(config.json allow_send)."}
+    if not isinstance(body, dict):
+        raise BadInput("요청 형식이 이상해요")
+    room, target, team = body.get("room"), body.get("target"), (body.get("team") or "").strip()
+    mode, text = body.get("mode") or "auto", (body.get("text") or "").strip()
+    if not text:
+        raise BadInput("보낼 말이 비어 있어요")
+    if len(text) > CFG["max_send_chars"]:
+        raise BadInput(f"너무 길어요. {CFG['max_send_chars']}자 안으로 줄여 주세요(지금 {len(text)}자).")
+    if mode not in ("auto", "queue", "steer", "resume"):
+        raise BadInput("보내는 방식이 이상해요")
+    if not isinstance(room, str) or not room_allowed(room):
+        raise BadInput("방(프로젝트)을 골라 주세요")
+    T = load_teams()
+    teams = set(room_team_names(T, room)) | set((room_cfg(T, room).get("rules") or {}).keys())
+    if team and team not in teams:
+        raise BadInput("팀 목록(teams.json)에 없는 팀이에요")
+    db = open_db()
+    try:
+        if not db.execute("select 1 from projects where id=? and archived_at is null", (room,)).fetchone():
+            raise BadInput("그 방(프로젝트)이 Aside에 없어요")
+        row = None
+        if target != "new":
+            row = session_row(db, target)
+            if not row or row["project_id"] != room:
+                raise BadInput("보낼 채팅을 이 방에서 찾지 못했어요")
+    finally:
+        db.close()
+    if team and not text.startswith(f"[{team}]"):
+        text = f"[{team}] {text}"
+    if target == "new":
+        how = "새 채팅을 만들어 첫 지시를 보내요"
+    else:
+        if mode == "auto":
+            mode = "queue" if row["status"] == "running" else "resume"
+        how = {"queue": "지금 하는 단계가 끝나면 이어서", "steer": "하던 걸 멈추고 바로", "resume": "쉬는 채팅을 깨워서"}[mode]
+    summary = {"room": room, "target": target, "title": (row["title"] if row else "새 채팅"), "how": how, "text": text[:300]}
+    if not is_local and not body.get("confirm"):
+        return 409, {"ok": False, "needConfirm": True, "summary": summary,
+                     "message": "밖(폰·다른 기기)에서 보내는 거라 한 번 더 확인해 주세요."}
+    if target != "new":
+        ok, msg = send_to_session(row["id"], mode, text)
+        if ok:
+            _STATE["t"] = 0
+        return (200 if ok else 502), {"ok": ok, "mode": mode, "sessionId": row["id"],
+                                      "message": f"보냈어요. ({how})" if ok else msg}
+    # 새 채팅: Aside daemon 공식 API로 프로젝트 안에 만들고 → CLI resume으로 첫 지시
+    dc = daemon_client()
+    try:
+        sid = dc.create_session(room)
+    except aside_daemon.DaemonError as e:
+        return fallback_exec(text, str(e))
+    ok, msg = send_to_session(sid, "resume", text)
+    if not ok:
+        try:
+            dc.delete_session(sid)      # 빈 채팅이 남지 않게
+        except Exception:
+            pass
+        return 502, {"ok": False, "message": "새 채팅은 만들었는데 첫 지시를 못 보내서 지웠어요. " + msg}
+    _STATE["t"] = 0
+    return 200, {"ok": True, "mode": "new", "sessionId": sid, "message": "새 채팅(새 팀장)을 만들고 지시를 보냈어요."}
+
+def fallback_exec(text, why):
+    """daemon에 못 붙으면 CLI exec로 새 채팅만 시작해요. 이때는 프로젝트를 지정할 수 없어 '프로젝트 없음'에 생겨요."""
+    cli = CFG["aside_cli"]
+    if not os.path.isfile(cli):
+        return 502, {"ok": False, "message": why}
+    kw = {"creationflags": 0x08000000} if os.name == "nt" else {"start_new_session": True}
+    try:
+        p = subprocess.Popen([cli, "exec", "--host", "local", "--account", CFG["aside_account"], text],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, **kw)
+    except Exception as e:
+        return 502, {"ok": False, "message": f"{why} (예비 방법도 실패: {e})"}
+    try:
+        err = p.communicate(timeout=4)[1].decode("utf-8", "replace")
+        if p.returncode:
+            return 502, {"ok": False, "message": f"{why} (예비 방법도 실패: {korean_cli_error(err)})"}
+    except subprocess.TimeoutExpired:
+        pass                       # 4초 넘게 돌고 있으면 시작된 것
+    _STATE["t"] = 0
+    return 200, {"ok": True, "mode": "exec", "fallback": True,
+                 "message": "Aside 앱(daemon)에 직접 붙지 못해서, 예비 방법으로 새 채팅을 시작했어요. "
+                            "이 채팅은 '프로젝트 없음'에 생겨요(이 방에는 안 보여요). 원인: " + why}
 
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *a, **kw):
@@ -804,12 +937,29 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if not self._authed():
             self.send_response(401); self.end_headers(); return
+        if u.path == "/api/compose":
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > 64_000:
+                return json_reply(self, {"ok": False, "message": "너무 길어요"}, 400)
+            try:
+                body = json.loads(self.rfile.read(n) or b"{}")
+                status, res = compose_send(body, self._is_local())
+            except (BadInput, ValueError) as e:
+                return json_reply(self, {"ok": False, "message": str(e) if isinstance(e, BadInput) else "요청 형식이 이상해요"}, 400)
+            except Exception as e:
+                return json_reply(self, {"ok": False, "message": "보내는 중 문제가 생겼어요: " + mask(str(e))[:200]}, 500)
+            return json_reply(self, res, status)
         if u.path == "/api/send" and CFG.get("allow_send"):
             n = int(self.headers.get("Content-Length") or 0)
             try:
-                body = json.loads(self.rfile.read(min(n, 20000)) or b"{}")
+                body = json.loads(self.rfile.read(min(n, 64000)) or b"{}")
             except Exception:
                 body = {}
+            if not SID_RE.fullmatch(str(body.get("id") or "")) or body.get("mode") not in ("queue", "steer", "resume") \
+                    or not str(body.get("text") or "").strip() or len(str(body.get("text"))) > CFG["max_send_chars"]:
+                return json_reply(self, {"ok": False, "message": "작업·방식·내용을 확인해 주세요"}, 400)
+            if not self._is_local() and not body.get("confirm"):
+                return json_reply(self, {"ok": False, "needConfirm": True, "message": "밖에서 보내는 거라 한 번 더 확인해 주세요."}, 409)
             ok, msg = send_to_session(body.get("id"), body.get("mode"), body.get("text"))
             res = json.dumps({"ok": ok, "message": msg}, ensure_ascii=False).encode()
             self.send_response(200 if ok else 400)

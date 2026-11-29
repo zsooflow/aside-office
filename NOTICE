@@ -1,0 +1,15 @@
+Aside Office
+Copyright (c) 2026 zsooflow (MIT License, see LICENSE)
+
+Third-party attribution
+-----------------------
+aside_daemon.py — local Aside daemon authentication flow (temporary loopback
+relay + signed Aside CLI challenge, then AsideDaemonSessionToken tRPC calls)
+and the sessions.create parameters are adapted from aside-relay's daemon.py /
+runner.py, rewritten with the Python standard library.
+  aside-relay  https://github.com/mym0404/aside-relay  — MIT License
+    Copyright (c) 2026 aside-remote contributors
+    Copyright (c) 2026 aside-relay contributors
+  derived from aside-remote  https://github.com/esc5221/aside-remote — MIT License
+
+Fonts: Pretendard — SIL Open Font License 1.1 (web/fonts/OFL.txt)
