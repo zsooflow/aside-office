@@ -63,7 +63,7 @@ ok("7일 지난 요약 자동 삭제", hub.db.execute("select count(*) from memb
 # 3) 오피스 참여·나가기 (쓰기 키는 600 파일에만)
 tmp = tempfile.mkdtemp()
 classboard.STORE = os.path.join(tmp, "classboard.json")
-classboard.PUSHER.get_summary = lambda rooms, t: s0
+classboard.PUSHER.get_summary = lambda rooms, t, *a: s0
 st, r = classboard.join(H, code, "박대표", ["brand"], False)
 ok("오피스 참여 200", st == 200 and r["status"]["joined"])
 ok("화면용 상태에 쓰기 키 없음", "key" not in r["status"] and "member" not in r["status"])

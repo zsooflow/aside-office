@@ -692,11 +692,11 @@ def done_today(pid):
     finally:
         db.close()
 
-def cb_summary(rooms, show_titles):
+def cb_summary(rooms, show_titles, show_look=False):
     st = cached_state()
     names = {p["id"]: p["name"] for p in st.get("projects", [])}
     rooms = [r for r in rooms if room_allowed(r)]
-    return classboard.build_summary(st, rooms, show_titles, done_today, names, mask)
+    return classboard.build_summary(st, rooms, show_titles, done_today, names, mask, show_look)
 
 classboard.PUSHER.get_summary = cb_summary
 
@@ -918,7 +918,7 @@ class Handler(SimpleHTTPRequestHandler):
             rooms = q["rooms"][0].split(",") if q.get("rooms") else (d.get("rooms") or [])
             show = (q.get("titles") or [str(bool(d.get("showTitles"))).lower()])[0] == "true"
             try:
-                preview = classboard.with_site(cb_summary([r for r in rooms if r], show), (q.get("site") or [d.get("site") or ""])[0])
+                preview = classboard.with_site(cb_summary([r for r in rooms if r], show, d.get("showLook", True) is not False), (q.get("site") or [d.get("site") or ""])[0])
             except Exception as e:
                 preview = {"error": str(e)}
             return json_reply(self, {"status": classboard.public(d), "preview": preview, "local": self._is_local()})
@@ -976,21 +976,25 @@ class Handler(SimpleHTTPRequestHandler):
             if not self._is_local():
                 return json_reply(self, {"ok": False, "message": "수업 보드 설정은 이 컴퓨터에서만 바꿀 수 있어요"}, 403)
             n = int(self.headers.get("Content-Length") or 0)
+            if n > 1_400_000:
+                return json_reply(self, {"ok": False, "message": "너무 커요"}, 413)
             try:
-                b = json.loads(self.rfile.read(min(n, 20000)) or b"{}")
+                b = json.loads(self.rfile.read(n) or b"{}")
             except Exception:
                 return json_reply(self, {"ok": False, "message": "요청 형식이 이상해요"}, 400)
             act = b.get("action")
             rooms = [r for r in (b.get("rooms") or []) if isinstance(r, str) and room_allowed(r)]
             if act == "join":
-                st, res = classboard.join(b.get("hub"), b.get("code"), b.get("name"), rooms, b.get("showTitles"), b.get("site") or "")
+                st, res = classboard.join(b.get("hub"), b.get("code"), b.get("name"), rooms, b.get("showTitles"), b.get("site") or "", b.get("showLook", True) is not False)
             elif act == "update":
-                ch = {k: b[k] for k in ("showTitles", "enabled", "name", "site") if k in b}
+                ch = {k: b[k] for k in ("showTitles", "enabled", "name", "site", "showLook") if k in b}
                 if "rooms" in b:
                     ch["rooms"] = rooms
                 st, res = classboard.update(ch)
             elif act == "leave":
                 st, res = classboard.leave()
+            elif act == "look":
+                st, res = classboard.upload_look(b)
             else:
                 st, res = 400, {"ok": False, "message": "알 수 없는 동작이에요"}
             return json_reply(self, res, st)

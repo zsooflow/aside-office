@@ -430,7 +430,26 @@ cpEl('cpGo').onclick=async()=>{const res=cpEl('cpRes');const text=cpEl('cpText')
 let CB=null;
 async function cbLoad(rooms,titles){if(DEMO)return {status:{joined:false,defaultHub:'https://aside-classboard.vercel.app'},preview:{note:'예시 화면이라 실제로 보내지 않아요'},local:true};
   const sv=document.getElementById('cbSite');const q=rooms?`?rooms=${encodeURIComponent(rooms.join(','))}&titles=${titles?'true':'false'}&site=${encodeURIComponent(sv?sv.value.trim():'')}`:'';const r=await fetch('api/classboard'+q,{cache:'no-store'});return r.json()}
-async function cbDot(){try{const j=await cbLoad();const s=j.status||{};const d=$cb('cbDot');d.className=s.joined&&s.enabled?(s.lastError?'err':'on'):''}catch(e){}}
+async function cbDot(){try{const j=await cbLoad();const s=j.status||{};const d=$cb('cbDot');d.className=s.joined&&s.enabled?(s.lastError?'err':'on'):'';if(j.local&&s.joined&&s.enabled&&s.showLook!==false)cbSyncLook(false,s)}catch(e){}}
+/* 꾸민 사무실: 지금 테마 배경(최대 1280px·260KB)과 명찰 그림(96px)을 작게 만들어 허브로. 그림이 같으면 안 올려요. */
+let LOOK_BUSY=false;
+const sha1hex=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-1',new TextEncoder().encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join('');
+const loadImg=src=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=src});
+function canvasUrl(cv,max,tries){for(const [t,q] of tries){const u=cv.toDataURL(t,q);if(!u.startsWith('data:'+t))continue;if(Math.ceil((u.length-u.indexOf(',')-1)*3/4)<=max)return u}return null}
+async function cbSyncLook(force,st){if(LOOK_BUSY||DEMO||!T||!crypto.subtle)return;LOOK_BUSY=true;
+  try{const s=st||(await cbLoad()).status||{};if(!s.joined||!s.enabled||s.showLook===false)return;
+    const ags=D.rooms.filter(r=>(s.rooms||[]).includes(r.id)).flatMap(r=>r.agents);
+    const paths=[...new Set(ags.map(a=>a.look&&a.look.image).filter(Boolean))].sort().slice(0,24);
+    const theme={name:T.name||T.id,colors:T.colors||{},seats:T.seats||[],size:T.size,pixelated:!!T.pixelated};
+    const sig=await sha1hex(JSON.stringify([T.id,T.background,T.filter||'',theme,paths]));
+    if(!force&&sig===s.lookSig&&s.lookAt&&Date.now()-s.lookAt<3*864e5)return;
+    const img=await loadImg(T.base+T.background);const sc=Math.min(1,1280/img.naturalWidth);let cv=document.createElement('canvas');
+    let bg=null;for(const k of [sc,sc*.8,sc*.6]){cv.width=Math.round(img.naturalWidth*k);cv.height=Math.round(img.naturalHeight*k);const c=cv.getContext('2d');c.imageSmoothingEnabled=!T.pixelated;c.filter=T.filter||'none';c.drawImage(img,0,0,cv.width,cv.height);
+      bg=canvasUrl(cv,255000,[['image/webp',.8],['image/webp',.6],['image/jpeg',.8],['image/jpeg',.6]]);if(bg)break}
+    const avatars={};for(const p of paths){try{const a=await loadImg(p);const c2=document.createElement('canvas');c2.width=c2.height=96;const x=c2.getContext('2d');x.imageSmoothingEnabled=false;const m=Math.min(a.naturalWidth,a.naturalHeight);x.drawImage(a,(a.naturalWidth-m)/2,(a.naturalHeight-m)/2,m,m,0,0,96,96);
+      const u=canvasUrl(c2,15500,[['image/webp',.85],['image/png',1],['image/webp',.6]]);if(u)avatars[(await sha1hex(p)).slice(0,10)]=u}catch(e){}}
+    await fetch('api/classboard',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'look',sig,theme,bg,avatars})});
+  }catch(e){}finally{LOOK_BUSY=false}}
 const $cb=id=>document.getElementById(id);
 function cbRoomsHtml(sel){const ps=(D.projects&&D.projects.length)?D.projects:D.rooms.map(r=>({id:r.id,name:r.name}));return '<div class="rooms2">'+ps.map(p=>`<label><input type="checkbox" class="cbr" value="${esc(p.id)}" ${sel.includes(p.id)?'checked':''}>${esc(p.name)}</label>`).join('')+'</div>'}
 const cbSel=()=>[...document.querySelectorAll('.cbr:checked')].map(x=>x.value);
@@ -442,16 +461,18 @@ async function openCB(){const j=await cbLoad();CB=j;const s=j.status||{};const b
     <label class="f">보드에 보일 이름<input type="text" id="cbName" maxlength="20" placeholder="예: 김대표 (달빛랩)"></label>
     <label class="f">보여줄 방(프로젝트)</label>${cbRoomsHtml(D.rooms.slice(0,1).map(r=>r.id))}
     <label class="chk"><input type="checkbox" id="cbT"> 작업 제목도 보이기 (기본은 꺼짐: 팀·상태·모델만)</label>
+    <label class="chk"><input type="checkbox" id="cbL" checked> 내 사무실 꾸미기도 보여주기 (배경 그림·색·명찰 그림)</label>
     <label class="f">내 사이트 주소 (선택)<input type="text" id="cbSite" placeholder="https://… (수업에서 만든 공개 사이트, 비워 둬도 돼요)"></label>
     <div class="bt"><button class="main" id="cbJoin">참여하기</button><button id="cbX">닫기</button></div>`;
-    $cb('cbJoin').onclick=()=>cbAct({action:'join',hub:$cb('cbHub').value,code:$cb('cbCode').value,name:$cb('cbName').value,rooms:cbSel(),showTitles:$cb('cbT').checked,site:$cb('cbSite').value.trim()})}
+    $cb('cbJoin').onclick=()=>cbAct({action:'join',hub:$cb('cbHub').value,code:$cb('cbCode').value,name:$cb('cbName').value,rooms:cbSel(),showTitles:$cb('cbT').checked,site:$cb('cbSite').value.trim(),showLook:$cb('cbL').checked})}
   else{const t=s.lastSent?new Date(s.lastSent).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}):'아직';
     b.innerHTML=`<div class="stat">${s.enabled?'<b style="color:var(--run)">● 공유 중</b>':'<b>○ 꺼 둠</b>'} · 수업 코드 <b>${esc(s.code)}</b> · 이름 <b>${esc(s.name)}</b><br>마지막 전송 ${esc(t)}${s.lastError?'<br><span style="color:var(--boss)">'+esc(s.lastError)+'</span>':''}<br><small style="color:var(--sub)">30초마다 바뀐 것만 보내요(그대로면 2분에 한 번). 7일 지나면 허브에서 자동 삭제.</small></div>
     <label class="f">보여줄 방(프로젝트)</label>${cbRoomsHtml(s.rooms||[])}
     <label class="chk"><input type="checkbox" id="cbT" ${s.showTitles?'checked':''}> 작업 제목도 보이기</label>
+    <label class="chk"><input type="checkbox" id="cbL" ${s.showLook!==false?'checked':''}> 내 사무실 꾸미기도 보여주기 (배경 그림·색·명찰 그림)${s.lookAt?' · 마지막 올림 '+new Date(s.lookAt).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}):''}${s.lookError?' · <span style="color:var(--boss)">'+esc(s.lookError)+'</span>':''}</label>
     <label class="f">내 사이트 주소 (선택)<input type="text" id="cbSite" value="${esc(s.site||'')}" placeholder="https://… (비워 둬도 돼요)"></label>
     <div class="bt"><button class="main" id="cbSave">저장</button><button id="cbOnOff">${s.enabled?'공유 끄기':'공유 켜기'}</button><button id="cbLeave">나가기</button><button id="cbX">닫기</button></div>`;
-    $cb('cbSave').onclick=()=>cbAct({action:'update',rooms:cbSel(),showTitles:$cb('cbT').checked,site:$cb('cbSite').value.trim()});
+    $cb('cbSave').onclick=async()=>{await cbAct({action:'update',rooms:cbSel(),showTitles:$cb('cbT').checked,site:$cb('cbSite').value.trim(),showLook:$cb('cbL').checked});cbSyncLook(true)};
     $cb('cbOnOff').onclick=()=>cbAct({action:'update',enabled:!s.enabled});
     $cb('cbLeave').onclick=()=>{if(confirm('수업 보드에서 나갈까요? 허브에 있던 내 요약도 지워요.'))cbAct({action:'leave'})}}
   const x=$cb('cbX');if(x)x.onclick=()=>$cb('cb').classList.remove('on');

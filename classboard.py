@@ -48,7 +48,8 @@ def save(d: dict):
 def public(d: dict | None = None) -> dict:
     """화면에 보여줄 상태 (쓰기 키는 빼고)."""
     d = d if d is not None else load()
-    return {k: d.get(k) for k in ("enabled", "hub", "code", "name", "rooms", "showTitles", "site", "lastSent", "lastError", "joinedAt")} | {
+    return {k: d.get(k) for k in ("enabled", "hub", "code", "name", "rooms", "showTitles", "site", "lastSent", "lastError", "joinedAt", "lookSig", "lookAt", "lookError")} | {
+        "showLook": d.get("showLook", True) is not False,
         "joined": bool(d.get("key")), "defaultHub": DEFAULT_HUB}
 
 
@@ -90,7 +91,12 @@ def _call(method, url, body=None, key=None, timeout=12):
         return 0, {"error": f"허브에 닿지 못했어요: {e}"}
 
 
-def build_summary(state: dict, rooms: list, show_titles: bool, done_today, project_names: dict, mask=lambda s: s) -> dict:
+def av_id(path) -> str:
+    """명찰 그림 이름표: 그림 경로를 해시한 10글자 (경로 자체는 안 보내요)."""
+    return hashlib.sha1(str(path).encode("utf-8")).hexdigest()[:10]
+
+
+def build_summary(state: dict, rooms: list, show_titles: bool, done_today, project_names: dict, mask=lambda s: s, show_look: bool = False) -> dict:
     """state(/api/state 내용)에서 허용한 칸만 골라 담아요."""
     out = []
     by_id = {r["id"]: r for r in state.get("rooms", [])}
@@ -108,6 +114,9 @@ def build_summary(state: dict, rooms: list, show_titles: bool, done_today, proje
                 t["running"] += 1
             m = {"status": st, "model": str(a.get("model") or "")[:24], "last": int(a.get("updated") or 0),
                  "team": team[:20], "lead": bool(a.get("lead"))}
+            img = ((a.get("look") or {}).get("image") or "")
+            if show_look and img:
+                m["av"] = av_id(img)
             if show_titles and a.get("role"):
                 m["title"] = mask(str(a["role"]))[:40]
             members.append(m)
@@ -118,7 +127,7 @@ def build_summary(state: dict, rooms: list, show_titles: bool, done_today, proje
     return {"v": 1, "rooms": out}
 
 
-def join(hub: str, code: str, name: str, rooms: list, show_titles: bool, site: str = ""):
+def join(hub: str, code: str, name: str, rooms: list, show_titles: bool, site: str = "", show_look: bool = True):
     hub = (hub or DEFAULT_HUB).strip().rstrip("/")
     site = (site or "").strip()
     if site and not valid_site(site):
@@ -137,7 +146,7 @@ def join(hub: str, code: str, name: str, rooms: list, show_titles: bool, site: s
         if st != 200 or not res.get("key"):
             return (st or 502), {"ok": False, "message": res.get("error") or "참여하지 못했어요"}
         d = {"enabled": True, "hub": hub, "code": res.get("code"), "name": name.strip()[:20], "rooms": list(rooms or [])[:8],
-             "showTitles": bool(show_titles), "site": site, "member": res.get("member"), "key": res["key"], "joinedAt": int(time.time() * 1000),
+             "showTitles": bool(show_titles), "site": site, "showLook": bool(show_look), "member": res.get("member"), "key": res["key"], "joinedAt": int(time.time() * 1000),
              "lastSent": None, "lastError": None, "lastHash": None}
         save(d)
     PUSHER.kick()
@@ -158,6 +167,11 @@ def update(changes: dict):
             if site and not valid_site(site):
                 return 400, {"ok": False, "message": "내 사이트 주소는 https:// 로 시작하는 주소만 넣을 수 있어요"}
             d["site"] = site
+        if "showLook" in changes:
+            d["showLook"] = bool(changes["showLook"])
+            if not d["showLook"]:
+                st, _ = _call("DELETE", d["hub"] + "/api/look", key=d["key"])
+                d.update(lookSig=None, lookAt=None, lookError=None if st in (200, 404) else "허브의 꾸민 그림을 못 지웠어요(7일 뒤 자동 삭제)")
         if "enabled" in changes:
             d["enabled"] = bool(changes["enabled"])
         if (changes.get("name") or "").strip():
@@ -183,6 +197,61 @@ def leave():
     return 200, {"ok": True, "message": msg, "status": public({})}
 
 
+LOOK_PER_DAY = 20
+IMG_SIG = {"webp": lambda b: b[:4] == b"RIFF" and b[8:12] == b"WEBP", "png": lambda b: b[:4] == b"\x89PNG",
+           "jpeg": lambda b: b[:3] == b"\xff\xd8\xff"}
+
+
+def check_image(data_url, max_bytes):
+    import base64, re
+    m = re.fullmatch(r"data:image/(webp|png|jpeg);base64,([A-Za-z0-9+/=]+)", data_url or "")
+    if not m:
+        return False
+    try:
+        b = base64.b64decode(m.group(2), validate=True)
+    except Exception:
+        return False
+    return 0 < len(b) <= max_bytes and IMG_SIG[m.group(1)](b)
+
+
+def upload_look(payload: dict):
+    """화면(브라우저)이 만든 '꾸민 사무실' 그림을 검사해서 허브로. 그림이 같으면(sig) 다시 안 올려요."""
+    with _lock:
+        d = load()
+    if not d.get("key"):
+        return 400, {"ok": False, "message": "아직 참여하지 않았어요"}
+    if d.get("showLook", True) is False or not d.get("enabled"):
+        return 200, {"ok": True, "skipped": "off"}
+    sig = str(payload.get("sig") or "")[:64]
+    now = int(time.time() * 1000)
+    if sig and sig == d.get("lookSig") and d.get("lookAt") and now - d["lookAt"] < 3 * 24 * 3600 * 1000:
+        return 200, {"ok": True, "skipped": "same"}
+    bg = payload.get("bg")
+    if bg and not check_image(bg, 260_000):
+        return 400, {"ok": False, "message": "배경 그림 형식·크기가 맞지 않아요(webp·png·jpeg, 260KB 이하)"}
+    avs = payload.get("avatars") or {}
+    if not isinstance(avs, dict) or len(avs) > 24 or any(not (isinstance(k, str) and len(k) == 10 and all(c in "0123456789abcdef" for c in k)) or not check_image(v, 16_000) for k, v in avs.items()):
+        return 400, {"ok": False, "message": "명찰 그림 형식·크기가 맞지 않아요(24개, 각 16KB 이하)"}
+    day = time.strftime("%Y-%m-%d")
+    cnt = d.get("lookCount", 0) if d.get("lookDay") == day else 0
+    if cnt >= LOOK_PER_DAY:
+        return 429, {"ok": False, "message": "오늘은 꾸민 그림을 충분히 올렸어요(하루 20번)"}
+    theme = payload.get("theme") if isinstance(payload.get("theme"), dict) else {}
+    body = {"theme": {k: theme.get(k) for k in ("name", "colors", "seats", "size", "pixelated")}, "bg": bg, "avatars": avs}
+    st, res = _call("PUT", d["hub"] + "/api/look", body, key=d["key"], timeout=30)
+    with _lock:
+        d2 = load()
+        if d2.get("key") != d.get("key"):
+            return 409, {"ok": False}
+        d2.update(lookDay=day, lookCount=cnt + 1)
+        if st == 200:
+            d2.update(lookSig=sig, lookAt=now, lookError=None)
+        else:
+            d2["lookError"] = res.get("error") or f"허브 오류 {st}"
+        save(d2)
+    return (200 if st == 200 else (st or 502)), {"ok": st == 200, "message": "꾸민 사무실을 올렸어요" if st == 200 else d2["lookError"]}
+
+
 class Pusher:
     def __init__(self):
         self.ev = threading.Event()
@@ -195,7 +264,7 @@ class Pusher:
         d = load()
         if not (d.get("key") and d.get("enabled") and self.get_summary):
             return None
-        summ = with_site(self.get_summary(d.get("rooms") or [], bool(d.get("showTitles"))), d.get("site"))
+        summ = with_site(self.get_summary(d.get("rooms") or [], bool(d.get("showTitles")), d.get("showLook", True) is not False), d.get("site"))
         h = hashlib.sha256(json.dumps([summ, d.get("name")], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         now = int(time.time() * 1000)
         if not force and h == d.get("lastHash") and d.get("lastSent") and now - d["lastSent"] < HEARTBEAT * 1000:

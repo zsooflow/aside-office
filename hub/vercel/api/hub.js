@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 
 const WEEK_S = 7 * 24 * 3600;
 const MIN_PUT_GAP_MS = 10_000;
-const MAX_BODY = 32_000;
+const MAX_BODY = 1_300_000;   // 그림 올리기 때문에 (요약은 따로 32KB 검사)
 const CODE_ABC = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const STATUSES = ["run", "done", "idle"];
 const R_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
@@ -26,6 +26,7 @@ export function sanitizeSummary(raw) {
       const x = { status: STATUSES.includes(m.status) ? m.status : "idle", model: s(m.model, 24), last: i(m.last, 0, 1e14),
                   team: s(m.team, 20), lead: !!m.lead };
       if (m.title) x.title = s(m.title, 40);
+      if (typeof m.av === "string" && /^[a-f0-9]{10}$/.test(m.av)) x.av = m.av;
       return x;
     });
     rooms.push({ name: s(r.name, 40), staff: i(r.staff, 0, 999), running: i(r.running, 0, 999), done: i(r.done, 0, 999),
@@ -35,6 +36,45 @@ export function sanitizeSummary(raw) {
   const site = raw && typeof raw.site === "string" ? raw.site.trim() : "";
   if (site.length <= 200 && /^https:\/\/[A-Za-z0-9.-]+(:\d+)?(\/[^\s"'<>\\]*)?$/.test(site)) out.site = site;
   return out;
+}
+
+// ---- 꾸민 사무실 그림 (배경·명찰). 그림만 받고, 형식·크기를 검사해요 ----
+const BG_MAX = 260_000, AV_MAX = 16_000, AV_COUNT = 24, LOOK_PER_DAY = 30;
+const COLOR_KEYS = ["bg", "panel", "ink", "sub", "accent", "run", "boss"];
+function imageBytes(dataUrl, max) {
+  const m = /^data:image\/(webp|png|jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl || "");
+  if (!m) return null;
+  const b = Buffer.from(m[2], "base64");
+  if (!b.length || b.length > max) return null;
+  const sig = m[1] === "webp" ? b.slice(0, 4).toString() === "RIFF" && b.slice(8, 12).toString() === "WEBP"
+            : m[1] === "png" ? b[0] === 0x89 && b.slice(1, 4).toString() === "PNG"
+            : b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+  return sig ? { mime: "image/" + m[1], b64: m[2], size: b.length } : null;
+}
+function sanitizeLook(raw) {
+  if (!raw || typeof raw !== "object") return { error: "형식이 이상해요" };
+  const t = raw.theme && typeof raw.theme === "object" ? raw.theme : {};
+  const colors = {};
+  for (const k of COLOR_KEYS) if (typeof (t.colors || {})[k] === "string" && /^#[0-9a-fA-F]{3,8}$/.test(t.colors[k])) colors[k] = t.colors[k];
+  const seats = (Array.isArray(t.seats) ? t.seats.slice(0, 8) : []).filter(x => Array.isArray(x) && x.length === 2)
+    .map(([a, b]) => [Math.max(0, Math.min(100, +a || 0)), Math.max(0, Math.min(100, +b || 0))]);
+  const size = Array.isArray(t.size) && t.size.length === 2 ? [i(t.size[0], 1, 4000), i(t.size[1], 1, 4000)] : [1054, 1090];
+  const theme = { name: s(t.name, 30), colors, seats, size, pixelated: !!t.pixelated };
+  let bg = null;
+  if (raw.bg) { bg = imageBytes(raw.bg, BG_MAX); if (!bg) return { error: "배경 그림은 webp·png·jpeg, 260KB 이하만 돼요" }; }
+  const avatars = {};
+  const ids = raw.avatars && typeof raw.avatars === "object" ? Object.keys(raw.avatars).slice(0, AV_COUNT + 1) : [];
+  if (ids.length > AV_COUNT) return { error: "명찰 그림은 24개까지예요" };
+  for (const id of ids) {
+    if (!/^[a-f0-9]{10}$/.test(id)) return { error: "명찰 이름이 이상해요" };
+    const a = imageBytes(raw.avatars[id], AV_MAX);
+    if (!a) return { error: "명찰 그림은 webp·png·jpeg, 16KB 이하만 돼요" };
+    avatars[id] = "data:" + a.mime + ";base64," + a.b64;
+  }
+  const total = (bg ? bg.size : 0) + Object.values(avatars).reduce((n, v) => n + v.length * 0.75, 0);
+  if (total > 900_000) return { error: "그림이 모두 합쳐 너무 커요" };
+  const hash = crypto.createHash("sha256").update(JSON.stringify([theme, bg && bg.b64, avatars])).digest("hex").slice(0, 16);
+  return { theme, bg: bg ? "data:" + bg.mime + ";base64," + bg.b64 : null, avatars, hash };
 }
 
 async function redis(...cmds) {
@@ -70,6 +110,7 @@ export default async function handler(req, res) {
     let body = {};
     if (method === "POST" || method === "PUT") {
       body = await readBody(req);
+      if (path !== "/api/look" && body && !body.tooBig && !body.bad && JSON.stringify(body).length > 32_000) return send(res, 413, { error: "너무 커요" });
       if (body.tooBig) return send(res, 413, { error: "너무 커요" });
       if (body.bad) return send(res, 400, { error: "형식이 이상해요" });
     }
@@ -101,18 +142,25 @@ export default async function handler(req, res) {
         if (!c) return send(res, 404, { error: "없는 수업 코드예요" });
         let members = [];
         if (ids.length) {
-          const [vals] = await redis(["MGET", ...ids.map(x => "mem:" + x)]);
+          const [vals, metas] = await redis(["MGET", ...ids.map(x => "mem:" + x)], ["MGET", ...ids.map(x => "lookmeta:" + x)]);
           const gone = [];
-          ids.forEach((x, k) => { const m = parse(vals[k]); if (m) members.push({ id: m.id, name: m.name, summary: m.summary || {}, joined: m.joined, updated: m.updated }); else gone.push(x); });
+          ids.forEach((x, k) => { const m = parse(vals[k]); if (m) members.push({ id: m.id, name: m.name, summary: m.summary || {}, joined: m.joined, updated: m.updated, look: parse(metas[k]) }); else gone.push(x); });
           if (gone.length) await redis(["SREM", "memset:" + code, ...gone]);
         }
         members.sort((a, b) => a.joined - b.joined);
         return send(res, 200, { class: c, now: t, members });
       }
+      if (path === "/api/admin/look" && method === "GET") {
+        const id = u.searchParams.get("id") || "";
+        const [lv] = await redis(["GET", "look:" + id]);
+        const l = parse(lv);
+        if (!l) return send(res, 404, { error: "꾸민 그림이 없어요" });
+        return send(res, 200, l);
+      }
       if (path === "/api/admin/member" && method === "DELETE") {
         const id = u.searchParams.get("id") || "";
         const [mv] = await redis(["GET", "mem:" + id]); const m = parse(mv);
-        if (m) await redis(["DEL", "mem:" + id, "key:" + m.keyHash], ["SREM", "memset:" + m.code, id]);
+        if (m) await redis(["DEL", "mem:" + id, "key:" + m.keyHash, "look:" + id, "lookmeta:" + id], ["SREM", "memset:" + m.code, id]);
         return send(res, 200, { ok: true });
       }
       if (path === "/api/admin/class" && method === "DELETE") {
@@ -120,7 +168,7 @@ export default async function handler(req, res) {
         const [ids] = await redis(["SMEMBERS", "memset:" + code]);
         const vals = ids.length ? (await redis(["MGET", ...ids.map(x => "mem:" + x)]))[0] : [];
         const keys = vals.map(parse).filter(Boolean).map(m => "key:" + m.keyHash);
-        await redis(["DEL", "cls:" + code, "memset:" + code, ...ids.map(x => "mem:" + x), ...keys], ["SREM", "clsset", code]);
+        await redis(["DEL", "cls:" + code, "memset:" + code, ...ids.map(x => "mem:" + x), ...ids.map(x => "look:" + x), ...ids.map(x => "lookmeta:" + x), ...keys], ["SREM", "clsset", code]);
         return send(res, 200, { ok: true });
       }
       return send(res, 404, { error: "없는 주소예요" });
@@ -138,21 +186,37 @@ export default async function handler(req, res) {
                   ["SADD", "memset:" + code, id], ["EXPIREAT", "memset:" + code, Math.ceil(c.expires / 1000)]);
       return send(res, 200, { member: id, key, code });
     }
-    if ((path === "/api/summary" && method === "PUT") || (path === "/api/me" && method === "DELETE")) {
+    if ((path === "/api/summary" && method === "PUT") || (path === "/api/me" && method === "DELETE") || path === "/api/look") {
       if (!auth.startsWith("Bearer ")) return send(res, 401, { error: "쓰기 키가 필요해요" });
       const kh = sha(auth.slice(7).trim());
       const [id] = await redis(["GET", "key:" + kh]);
       const [mv] = id ? await redis(["GET", "mem:" + id]) : [null];
       const m = parse(mv);
       if (!m) return send(res, 401, { error: "쓰기 키가 맞지 않아요(나갔거나 7일이 지났을 수 있어요)" });
+      if (path === "/api/look" && method === "DELETE") {
+        await redis(["DEL", "look:" + id, "lookmeta:" + id]);
+        return send(res, 200, { ok: true, deleted: true });
+      }
+      if (path === "/api/look" && method === "PUT") {
+        const day = new Date().toISOString().slice(0, 10);
+        const [cnt] = await redis(["INCR", "lookcnt:" + id + ":" + day]);
+        if (cnt === 1) await redis(["EXPIRE", "lookcnt:" + id + ":" + day, 90000]);
+        if (cnt > LOOK_PER_DAY) return send(res, 429, { error: "오늘은 그림을 너무 많이 올렸어요(하루 30번)" });
+        const l = sanitizeLook(body);
+        if (l.error) return send(res, 400, { error: l.error });
+        const meta = { hash: l.hash, theme: l.theme, hasBg: !!l.bg, avatars: Object.keys(l.avatars), at: t };
+        await redis(["SET", "look:" + id, JSON.stringify({ ...meta, bg: l.bg, avatars: l.avatars }), "EX", WEEK_S], ["SET", "lookmeta:" + id, JSON.stringify(meta), "EX", WEEK_S]);
+        return send(res, 200, { ok: true, hash: l.hash });
+      }
+      if (path === "/api/look") return send(res, 404, { error: "없는 주소예요" });
       if (method === "DELETE") {
-        await redis(["DEL", "mem:" + id, "key:" + kh], ["SREM", "memset:" + m.code, id]);
+        await redis(["DEL", "mem:" + id, "key:" + kh, "look:" + id, "lookmeta:" + id], ["SREM", "memset:" + m.code, id]);
         return send(res, 200, { ok: true, deleted: true });
       }
       const [okRate] = await redis(["SET", "rl:" + id, "1", "NX", "PX", MIN_PUT_GAP_MS]);
       if (okRate !== "OK") return send(res, 429, { error: "너무 자주 보냈어요" });
       m.summary = sanitizeSummary(body.summary); m.name = s(body.name, 20) || m.name; m.updated = t;
-      await redis(["SET", "mem:" + id, JSON.stringify(m), "EX", WEEK_S], ["EXPIRE", "key:" + kh, WEEK_S]);
+      await redis(["SET", "mem:" + id, JSON.stringify(m), "EX", WEEK_S], ["EXPIRE", "key:" + kh, WEEK_S], ["EXPIRE", "look:" + id, WEEK_S], ["EXPIRE", "lookmeta:" + id, WEEK_S]);
       return send(res, 200, { ok: true });
     }
     return send(res, 404, { error: "없는 주소예요" });
