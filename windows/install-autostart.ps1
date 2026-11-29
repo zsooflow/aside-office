@@ -1,7 +1,11 @@
 # Register (or -Remove) Aside Office to start hidden at Windows login (Startup folder shortcut, relay와 같은 방식).
 param([switch]$Remove)
 $root = Split-Path -Parent $PSScriptRoot
-$lnk = Join-Path ([Environment]::GetFolderPath("Startup")) "aside-office.lnk"
+$ErrorActionPreference = "Stop"
+$startup = [Environment]::GetFolderPath("Startup")
+if (-not $startup) { $startup = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Startup" }
+New-Item -ItemType Directory -Force $startup | Out-Null
+$lnk = Join-Path $startup "aside-office.lnk"
 if ($Remove) { Remove-Item $lnk -ErrorAction SilentlyContinue; Write-Host "Autostart removed."; exit 0 }
 $ws = New-Object -ComObject WScript.Shell
 $s = $ws.CreateShortcut($lnk)
