@@ -1,4 +1,5 @@
 """가짜 Aside 기록 만들기 (개인정보 없음). 진짜 Aside 데스크톱 앱의 state.db 스키마(tests/aside_schema.sql)를 그대로 씀.
+주의: 빈 시험용 컴퓨터(CI) 전용. state.db가 이미 있으면 멈춤.
 사용: python tests/make_fixture.py   → ~/.aside/u/0/state.db, ~/.aside/u/0/sessions/<날짜>_<id>/messages.jsonl
 """
 import json, os, sqlite3, time
@@ -8,7 +9,8 @@ U = Path.home() / ".aside" / "u" / "0"
 (U / "sessions").mkdir(parents=True, exist_ok=True)
 db = U / "state.db"
 if db.exists():
-    db.unlink()
+    # 진짜 Aside 기록을 지우지 않도록: 이미 있으면 무조건 멈춘다 (CI의 새 컴퓨터에서만 쓰는 스크립트).
+    raise SystemExit("이 컴퓨터에 이미 Aside 기록(state.db)이 있어요. 진짜 기록을 지키려고 아무것도 하지 않고 멈춥니다. 이 스크립트는 GitHub Actions 같은 빈 시험용 컴퓨터에서만 쓰세요.")
 c = sqlite3.connect(db)
 c.executescript((HERE / "aside_schema.sql").read_text(encoding="utf-8"))
 now = int(time.time())
