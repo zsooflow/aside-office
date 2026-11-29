@@ -83,6 +83,20 @@ classboard.PUSHER.push_once(force=True)
 st, b = call("GET", H + "/api/admin/board?code=" + code, key=ADMIN)
 ok("보드에 사이트 주소 보임", any(m["summary"].get("site") == "https://kim.github.io/" for m in b["members"]))
 classboard.leave()
+# 원격 지시: 허브가 보낸 지시라도 이 컴퓨터의 동의로 다시 검사
+now = local_hub.now_ms()
+dd = {"key": "k" * 20, "remote": {"on": True, "allow": {"teacher": True, "all": False, "ids": ["a" * 16]}, "rooms": ["brand"], "until": now + 3600_000, "perHour": 2}}
+tok = classboard.room_token(dd, "brand")
+good = {"from": "teacher", "room": tok, "text": "안녕이라고만 답해", "ts": now, "exp": now + 600_000}
+ok("원격: 조건 맞으면 실행", classboard.check_command(dd, good, [], now)[0])
+ok("원격: 동의 끄면 실행 안 함", not classboard.check_command({**dd, "remote": {**dd["remote"], "on": False}}, good, [], now)[0])
+ok("원격: 허용 시간 지나면 실행 안 함", not classboard.check_command({**dd, "remote": {**dd["remote"], "until": now - 1}}, good, [], now)[0])
+ok("원격: 다른 방 지정 실행 안 함", not classboard.check_command(dd, {**good, "room": "bbbbbbbbbbbb"}, [], now)[0])
+ok("원격: 허용 안 한 사람 실행 안 함", not classboard.check_command(dd, {**good, "from": "c" * 16}, [], now)[0])
+ok("원격: 허용한 참여자는 실행", classboard.check_command(dd, {**good, "from": "a" * 16}, [], now)[0])
+ok("원격: 시간당 횟수 넘으면 실행 안 함", not classboard.check_command(dd, good, [{"status": "started", "at": now}, {"status": "done", "at": now}], now)[0])
+ok("원격: 10분 지난 지시 실행 안 함", not classboard.check_command(dd, {**good, "ts": now - 11 * 60_000, "exp": now - 60_000}, [], now)[0])
+ok("원격: 2000자 넘으면 실행 안 함", not classboard.check_command(dd, {**good, "text": "가" * 2001}, [], now)[0])
 srv.shutdown()
 
 bad = [n for n, c in checks if not c]

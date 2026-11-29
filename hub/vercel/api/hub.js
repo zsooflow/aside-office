@@ -106,6 +106,42 @@ async function rateOk(id) {
   return a <= MSG_PER_MIN && b <= MSG_PER_DAY;
 }
 
+// ---- 원격 지시 (대표님 동의 필요). 허브는 '배달'만 하고, 실행 여부는 대표님 오피스가 자기 컴퓨터의 동의로 다시 검사해요 ----
+const CMD_TTL_MS = 10 * 60 * 1000;
+function sanitizeConsent(b) {
+  const a = b && typeof b.allow === "object" ? b.allow : {};
+  const rooms = (Array.isArray(b && b.rooms) ? b.rooms.slice(0, 2) : []).filter(r => r && /^[a-f0-9]{12}$/.test(r.t || "")).map(r => ({ t: r.t, name: s(r.name, 20) }));
+  const until = b && b.until ? i(b.until, 0, 1e14) : 0;
+  return { on: !!(b && b.on) && rooms.length > 0, allow: { teacher: !!a.teacher, all: !!a.all, ids: (Array.isArray(a.ids) ? a.ids : []).filter(x => /^[a-f0-9]{16}$/.test(x)).slice(0, 60) },
+           rooms, until, perHour: i(b && b.perHour, 1, 20) || 5 };
+}
+const consentAllows = (c, fromId) => c && c.on && (!c.until || c.until > Date.now()) && (fromId === "teacher" ? c.allow.teacher : (c.allow.all || c.allow.ids.includes(fromId)));
+async function sendCommand(code, to, fromId, fromName, sig, room, text) {
+  text = String(text ?? "").replace(/\r/g, "").trim();
+  if (!text || text.length > 2000) return [400, { error: "지시는 1~2000자예요" }];
+  const [mv, cv] = await redis(["GET", "mem:" + to], ["GET", "rconsent:" + to]);
+  const m = parse(mv), c = parse(cv);
+  if (!m || m.code !== code) return [404, { error: "받을 사람이 수업에 없어요" }];
+  if (!consentAllows(c, fromId)) return [403, { error: "이 대표님이 원격 지시를 허용하지 않았어요" }];
+  const r = c.rooms.find(x => x.t === room);
+  if (!r) return [403, { error: "허용되지 않은 방이에요" }];
+  const hour = Math.floor(Date.now() / 3600000);
+  const [n] = await redis(["INCR", "rcount:" + to + ":" + hour]);
+  await redis(["EXPIRE", "rcount:" + to + ":" + hour, 4000]);
+  if (n > c.perHour) return [429, { error: "이 대표님이 정한 시간당 지시 수를 넘었어요" }];
+  const id = rand(12, "0123456789abcdef"), t = Date.now();
+  const cmd = { id, code, to, from: fromId, fromName: s(fromName, 20) || "강사", sig, room: r.t, roomName: r.name, text, ts: t, exp: t + CMD_TTL_MS, status: "delivered" };
+  await redis(["SET", "cmd:" + id, JSON.stringify(cmd), "EX", 86400], ["LPUSH", "rcmds:" + to, id], ["LTRIM", "rcmds:" + to, 0, 49], ["EXPIRE", "rcmds:" + to, 86400],
+              ["LPUSH", "rsent:" + fromId + ":" + code, id], ["LTRIM", "rsent:" + fromId + ":" + code, 0, 49], ["EXPIRE", "rsent:" + fromId + ":" + code, 86400]);
+  return [200, { ok: true, id }];
+}
+async function cmdList(key) {
+  const [ids] = await redis(["LRANGE", key, 0, 29]);
+  if (!ids.length) return [];
+  const [vals] = await redis(["MGET", ...ids.map(x => "cmd:" + x)]);
+  return vals.map(parse).filter(Boolean).map(c => ({ id: c.id, to: c.to, from: c.from, fromName: c.fromName, roomName: c.roomName, text: c.text, ts: c.ts, status: c.status, reason: c.reason || "", result: c.result || "" }));
+}
+
 async function redis(...cmds) {
   const r = await fetch(R_URL + "/pipeline", { method: "POST", headers: { Authorization: "Bearer " + R_TOK, "Content-Type": "application/json" }, body: JSON.stringify(cmds) });
   if (!r.ok) throw new Error("저장소 오류 " + r.status);
@@ -171,9 +207,10 @@ export default async function handler(req, res) {
         if (!c) return send(res, 404, { error: "없는 수업 코드예요" });
         let members = [];
         if (ids.length) {
-          const [vals, metas, ...sts] = await redis(["MGET", ...ids.map(x => "mem:" + x)], ["MGET", ...ids.map(x => "lookmeta:" + x)], ...ids.map(x => ["HVALS", "mst:" + x]));
+          const [vals, metas, rcs, ...sts] = await redis(["MGET", ...ids.map(x => "mem:" + x)], ["MGET", ...ids.map(x => "lookmeta:" + x)], ["MGET", ...ids.map(x => "rconsent:" + x)], ...ids.map(x => ["HVALS", "mst:" + x]));
           const gone = [];
           ids.forEach((x, k) => { const m = parse(vals[k]); if (m) { const v = sts[k] || []; members.push({ id: m.id, name: m.name, summary: m.summary || {}, joined: m.joined, updated: m.updated, look: parse(metas[k]),
+            remote: (() => { const c = parse(rcs[k]); return consentAllows(c, "teacher") ? { rooms: c.rooms, until: c.until, perHour: c.perHour } : null; })(),
             msg: { read: v.filter(z => z === "read").length, started: v.filter(z => z === "started").length, declined: v.filter(z => z === "declined").length } }); } else gone.push(x); });
           if (gone.length) await redis(["SREM", "memset:" + code, ...gone]);
         }
@@ -196,6 +233,16 @@ export default async function handler(req, res) {
         await redis(["DEL", "msg:" + (u.searchParams.get("id") || "")]);
         return send(res, 200, { ok: true });
       }
+      if (path === "/api/admin/remote" && method === "POST") {
+        const code = s(body.code, 12).toUpperCase();
+        const [st, r] = await sendCommand(code, s(body.to, 20), "teacher", body.fromName || "강사", "teacher:" + sha(ADMIN).slice(0, 16), s(body.room, 12), body.text);
+        return send(res, st, r);
+      }
+      if (path === "/api/admin/remote" && method === "GET") {
+        const id = u.searchParams.get("id") || "";
+        const [cv] = await redis(["GET", "rconsent:" + id]);
+        return send(res, 200, { consent: parse(cv), commands: (await cmdList("rcmds:" + id)) });
+      }
       if (path === "/api/admin/look" && method === "GET") {
         const id = u.searchParams.get("id") || "";
         const [lv] = await redis(["GET", "look:" + id]);
@@ -206,7 +253,7 @@ export default async function handler(req, res) {
       if (path === "/api/admin/member" && method === "DELETE") {
         const id = u.searchParams.get("id") || "";
         const [mv] = await redis(["GET", "mem:" + id]); const m = parse(mv);
-        if (m) await redis(["DEL", "mem:" + id, "key:" + m.keyHash, "look:" + id, "lookmeta:" + id, "inbox:" + id, "mst:" + id, "block:" + id], ["SREM", "memset:" + m.code, id]);
+        if (m) await redis(["DEL", "mem:" + id, "key:" + m.keyHash, "look:" + id, "lookmeta:" + id, "inbox:" + id, "mst:" + id, "block:" + id, "rconsent:" + id], ["SREM", "memset:" + m.code, id]);
         return send(res, 200, { ok: true });
       }
       if (path === "/api/admin/class" && method === "DELETE") {
@@ -232,7 +279,8 @@ export default async function handler(req, res) {
                   ["SADD", "memset:" + code, id], ["EXPIREAT", "memset:" + code, Math.ceil(c.expires / 1000)]);
       return send(res, 200, { member: id, key, code });
     }
-    if (["/api/class/board", "/api/message", "/api/inbox", "/api/inbox/status", "/api/block", "/api/class/look"].includes(path)) {
+    if (["/api/class/board", "/api/message", "/api/inbox", "/api/inbox/status", "/api/block", "/api/class/look",
+         "/api/remote/consent", "/api/remote/command", "/api/remote/inbox", "/api/remote/status", "/api/remote/sent"].includes(path)) {
       if (!auth.startsWith("Bearer ")) return send(res, 401, { error: "쓰기 키가 필요해요" });
       const [mid] = await redis(["GET", "key:" + sha(auth.slice(7).trim())]);
       const [mv] = mid ? await redis(["GET", "mem:" + mid]) : [null];
@@ -240,12 +288,49 @@ export default async function handler(req, res) {
       if (!me) return send(res, 401, { error: "쓰기 키가 맞지 않아요" });
       if (path === "/api/class/board" && method === "GET") {   // 참여자용: 다른 사람은 '수업 모두에게' 방만
         const [ids] = await redis(["SMEMBERS", "memset:" + me.code]);
-        const [vals, metas] = ids.length ? await redis(["MGET", ...ids.map(x => "mem:" + x)], ["MGET", ...ids.map(x => "lookmeta:" + x)]) : [[], []];
+        const [vals, metas, rcs] = ids.length ? await redis(["MGET", ...ids.map(x => "mem:" + x)], ["MGET", ...ids.map(x => "lookmeta:" + x)], ["MGET", ...ids.map(x => "rconsent:" + x)]) : [[], [], []];
         const members = [];
-        ids.forEach((x, k) => { const m = parse(vals[k]); if (!m) return; const cv = classView(m.summary || {});
-          members.push({ id: m.id, name: m.name, me: m.id === me.id, summary: cv, updated: m.updated, joined: m.joined, look: cv.rooms.length ? parse(metas[k]) : null }); });
+        ids.forEach((x, k) => { const m = parse(vals[k]); if (!m) return; const cv = classView(m.summary || {}); const rc = parse(rcs[k]);
+          members.push({ id: m.id, name: m.name, me: m.id === me.id, summary: cv, updated: m.updated, joined: m.joined, look: cv.rooms.length ? parse(metas[k]) : null,
+            remote: m.id !== me.id && consentAllows(rc, me.id) ? { rooms: rc.rooms } : null }); });
         members.sort((a, b) => a.joined - b.joined);
         return send(res, 200, { code: me.code, now: t, members });
+      }
+      if (path === "/api/remote/consent" && method === "PUT") {
+        const c = sanitizeConsent(body);
+        const ttl = c.until ? Math.max(60, Math.min(WEEK_S, Math.ceil((c.until - t) / 1000))) : WEEK_S;
+        await redis(["SET", "rconsent:" + me.id, JSON.stringify(c), "EX", ttl]);
+        return send(res, 200, { ok: true, consent: c });
+      }
+      if (path === "/api/remote/consent" && method === "DELETE") {   // 철회: 대기 중 지시도 거절 처리
+        const list = await cmdList("rcmds:" + me.id);
+        const cmds = [["DEL", "rconsent:" + me.id]];
+        for (const c of list.filter(x => x.status === "delivered")) { const [cv] = await redis(["GET", "cmd:" + c.id]); const full = parse(cv); if (full) { full.status = "rejected"; full.reason = "대표님이 원격 지시를 껐어요"; cmds.push(["SET", "cmd:" + c.id, JSON.stringify(full), "EX", 86400]); } }
+        await redis(...cmds);
+        return send(res, 200, { ok: true });
+      }
+      if (path === "/api/remote/command" && method === "POST") {
+        if (!(await rateOk(me.id))) return send(res, 429, { error: "1분에 5개, 하루 100개까지예요" });
+        const [st, r] = await sendCommand(me.code, s(body.to, 20), me.id, me.name, "member:" + sha(auth.slice(7).trim()).slice(0, 16), s(body.room, 12), body.text);
+        return send(res, st, r);
+      }
+      if (path === "/api/remote/inbox" && method === "GET") {
+        const list = await cmdList("rcmds:" + me.id);
+        const [ids] = await redis(["LRANGE", "rcmds:" + me.id, 0, 29]);
+        const full = ids.length ? (await redis(["MGET", ...ids.map(x => "cmd:" + x)]))[0].map(parse).filter(Boolean) : [];
+        return send(res, 200, { now: t, commands: full.filter(c => c.status === "delivered").map(c => ({ id: c.id, from: c.from, fromName: c.fromName, sig: c.sig, room: c.room, roomName: c.roomName, text: c.text, ts: c.ts, exp: c.exp })) });
+      }
+      if (path === "/api/remote/status" && method === "POST") {
+        const [cv] = await redis(["GET", "cmd:" + s(body.id, 12)]);
+        const c = parse(cv);
+        if (!c || c.to !== me.id) return send(res, 404, { error: "없는 지시예요" });
+        if (!["started", "rejected", "done"].includes(body.status)) return send(res, 400, { error: "형식이 이상해요" });
+        c.status = body.status; c.reason = s(body.reason, 80); if (body.result) c.result = s(body.result, 300);
+        await redis(["SET", "cmd:" + c.id, JSON.stringify(c), "EX", 86400]);
+        return send(res, 200, { ok: true });
+      }
+      if (path === "/api/remote/sent" && method === "GET") {
+        return send(res, 200, { commands: await cmdList("rsent:" + me.id + ":" + me.code) });
       }
       if (path === "/api/class/look" && method === "GET") {
         const id = u.searchParams.get("id") || "";
@@ -303,7 +388,7 @@ export default async function handler(req, res) {
       }
       if (path === "/api/look") return send(res, 404, { error: "없는 주소예요" });
       if (method === "DELETE") {
-        await redis(["DEL", "mem:" + id, "key:" + kh, "look:" + id, "lookmeta:" + id, "inbox:" + id, "mst:" + id, "block:" + id], ["SREM", "memset:" + m.code, id]);
+        await redis(["DEL", "mem:" + id, "key:" + kh, "look:" + id, "lookmeta:" + id, "inbox:" + id, "mst:" + id, "block:" + id, "rconsent:" + id], ["SREM", "memset:" + m.code, id]);
         return send(res, 200, { ok: true, deleted: true });
       }
       const [okRate] = await redis(["SET", "rl:" + id, "1", "NX", "PX", MIN_PUT_GAP_MS]);

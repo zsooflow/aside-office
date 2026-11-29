@@ -16,7 +16,7 @@ import time
 import urllib.error
 import urllib.request
 
-STORE = os.path.join(os.path.expanduser("~"), ".aside-office", "classboard.json")
+STORE = os.environ.get("OFFICE_CLASSBOARD_STORE") or os.path.join(os.path.expanduser("~"), ".aside-office", "classboard.json")
 PUSH_EVERY = 30
 HEARTBEAT = 120
 DEFAULT_HUB = "https://aside-classboard.vercel.app"
@@ -227,7 +227,12 @@ def leave():
             st, res = _call("DELETE", d["hub"] + "/api/me", key=d["key"])
             msg = "나갔어요. 허브에 있던 내 요약도 지웠어요." if st == 200 else \
                   "이 컴퓨터에서는 나갔어요. 허브는 이미 지워졌거나 닿지 않았어요(7일 뒤 자동 삭제)."
-        for f in (STORE, INBOX):
+        try:
+            if d.get("key"):
+                _call("DELETE", d["hub"] + "/api/remote/consent", key=d["key"])
+        except Exception:
+            pass
+        for f in (STORE, _side("classboard_inbox.json"), _side("classboard_remote.json")):
             try:
                 os.remove(f)
             except FileNotFoundError:
@@ -290,7 +295,9 @@ def upload_look(payload: dict):
     return (200 if st == 200 else (st or 502)), {"ok": st == 200, "message": "꾸민 사무실을 올렸어요" if st == 200 else d2["lookError"]}
 
 
-INBOX = os.path.join(os.path.dirname(STORE), "classboard_inbox.json")
+def _side(name):
+    return os.path.join(os.path.dirname(STORE), name)   # STORE를 바꾸면(시험 등) 같은 폴더를 써요
+# (STORE를 바꾸면 INBOX·REMOTE_LOG도 같은 폴더를 써요)
 
 
 def _me():
@@ -353,18 +360,19 @@ def block(from_id):
 
 def read_inbox() -> dict:
     try:
-        with open(INBOX, encoding="utf-8") as f:
+        with open(_side("classboard_inbox.json"), encoding="utf-8") as f:
             return json.load(f)
     except Exception:
         return {"messages": []}
 
 
 def _write_inbox(v):
-    os.makedirs(os.path.dirname(INBOX), exist_ok=True)
-    fd = os.open(INBOX + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    f0 = _side("classboard_inbox.json")
+    os.makedirs(os.path.dirname(f0), exist_ok=True)
+    fd = os.open(f0 + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(v, f, ensure_ascii=False)
-    os.replace(INBOX + ".tmp", INBOX)
+    os.replace(f0 + ".tmp", f0)
 
 
 def poll_inbox():
@@ -375,6 +383,184 @@ def poll_inbox():
     if st == 200:
         _write_inbox({"messages": res.get("messages", []), "at": int(time.time() * 1000), "me": d.get("member")})
     return st
+
+
+# ---- 원격 지시 (내 AI를 남이 움직이게 허락) : 동의는 이 컴퓨터에만, 실행 직전에 여기서 다시 검사 ----
+
+REMOTE_EXEC = None        # server.py: (pid, text) -> (ok, message, session_id)
+REMOTE_STATE = None       # server.py: (session_id) -> (running, last_answer)
+REMOTE_STOP = None        # server.py: (session_id) -> (ok, message)
+ROOM_OK = None            # server.py: (pid) -> 방 이름 or None
+DURATIONS = {"1h": 3600, "class": 6 * 3600, "manual": 0}
+
+
+def room_token(d, pid):
+    return hashlib.sha256((str(d.get("key")) + ":room:" + pid).encode()).hexdigest()[:12]
+
+
+def _rlog():
+    try:
+        with open(_side("classboard_remote.json"), encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {"items": []}
+
+
+def _rlog_save(v):
+    f0 = _side("classboard_remote.json")
+    fd = os.open(f0 + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(v, f, ensure_ascii=False)
+    os.replace(f0 + ".tmp", f0)
+
+
+def remote_public(d=None):
+    d = d if d is not None else load()
+    r = dict(d.get("remote") or {})
+    now = int(time.time() * 1000)
+    r["active"] = bool(r.get("on") and (not r.get("until") or r["until"] > now))
+    return {"remote": r, "log": _rlog().get("items", [])[-40:][::-1]}
+
+
+def set_remote(cfg: dict):
+    """원격 지시 동의 켜기·바꾸기·끄기 (이 컴퓨터에서만 불려요)."""
+    with _lock:
+        d = load()
+        if not d.get("key"):
+            return 400, {"ok": False, "message": "먼저 수업 보드에 참여해 주세요"}
+        if not cfg.get("on"):
+            d["remote"] = {**(d.get("remote") or {}), "on": False, "until": None}
+            save(d)
+            _call("DELETE", d["hub"] + "/api/remote/consent", key=d["key"])
+            return 200, {"ok": True, "message": "원격 지시를 껐어요. 대기 중인 지시는 실행되지 않아요.", **remote_public(d)}
+        rooms = [str(p) for p in (cfg.get("rooms") or []) if isinstance(p, str)]
+        if not 1 <= len(rooms) <= 2:
+            return 400, {"ok": False, "message": "허용할 방은 1~2개만 골라 주세요"}
+        names = {}
+        for p in rooms:
+            nm = ROOM_OK(p) if ROOM_OK else p
+            if not nm:
+                return 400, {"ok": False, "message": "고를 수 없는 방이에요"}
+            names[p] = ((d.get("roomName") or {}).get(p) or nm)[:20]
+        allow = cfg.get("allow") or {}
+        allow = {"teacher": bool(allow.get("teacher")), "all": bool(allow.get("all")),
+                 "ids": [x for x in (allow.get("ids") or []) if isinstance(x, str) and len(x) == 16][:60]}
+        if not (allow["teacher"] or allow["all"] or allow["ids"]):
+            return 400, {"ok": False, "message": "허용할 사람을 골라 주세요"}
+        dur = cfg.get("duration") if cfg.get("duration") in DURATIONS else "class"
+        now = int(time.time() * 1000)
+        until = now + DURATIONS[dur] * 1000 if DURATIONS[dur] else None
+        per = max(1, min(20, int(cfg.get("perHour") or 5)))
+        d["remote"] = {"on": True, "allow": allow, "rooms": rooms, "duration": dur, "until": until, "perHour": per,
+                       "sendResult": bool(cfg.get("sendResult")), "since": now}
+        save(d)
+    consent = {"on": True, "allow": allow, "rooms": [{"t": room_token(d, p), "name": names[p]} for p in rooms], "until": until or 0, "perHour": per}
+    st, res = _call("PUT", d["hub"] + "/api/remote/consent", consent, key=d["key"])
+    if st != 200:
+        return (st or 502), {"ok": False, "message": "허브에 동의를 올리지 못했어요: " + (res.get("error") or str(st)), **remote_public()}
+    return 200, {"ok": True, "message": "원격 지시를 켰어요", **remote_public()}
+
+
+def _hourly_count(items, now):
+    return sum(1 for x in items if x.get("status") in ("started", "done") and now - x.get("at", 0) < 3600_000)
+
+
+def check_command(d, c, items, now):
+    """실행해도 되는지 이 컴퓨터의 동의로 다시 검사. 반환: (ok, 사유, pid)"""
+    r = d.get("remote") or {}
+    if not r.get("on"):
+        return False, "대표님이 원격 지시를 꺼 뒀어요", None
+    if r.get("until") and r["until"] <= now:
+        return False, "허용 시간이 끝났어요", None
+    a = r.get("allow") or {}
+    frm = c.get("from")
+    if not ((frm == "teacher" and a.get("teacher")) or (frm != "teacher" and (a.get("all") or frm in (a.get("ids") or [])))):
+        return False, "허용하지 않은 사람이에요", None
+    pid = next((p for p in r.get("rooms") or [] if room_token(d, p) == c.get("room")), None)
+    if not pid:
+        return False, "허용하지 않은 방이에요", None
+    text = str(c.get("text") or "")
+    if not text.strip() or len(text) > 2000:
+        return False, "지시가 비었거나 2000자를 넘어요", None
+    if now - int(c.get("ts") or 0) > 10 * 60 * 1000 or now > int(c.get("exp") or 0):
+        return False, "10분이 지나 만료된 지시예요", None
+    if _hourly_count(items, now) >= int(r.get("perHour") or 5):
+        return False, "시간당 지시 수를 넘었어요", None
+    return True, "", pid
+
+
+def poll_remote():
+    d = load()
+    if not d.get("key"):
+        return None
+    r = d.get("remote") or {}
+    now = int(time.time() * 1000)
+    if r.get("on") and r.get("until") and r["until"] <= now:      # 시간이 끝나면 저절로 꺼요
+        set_remote({"on": False})
+        d = load()
+    log = _rlog()
+    items = log.setdefault("items", [])
+    # 실행한 작업이 끝났는지 확인 → 끝남(+결과 요약은 켰을 때만)
+    for x in items:
+        if x.get("status") == "started" and x.get("sid") and REMOTE_STATE:
+            running, last = REMOTE_STATE(x["sid"])
+            if running is False:
+                x["status"] = "done"
+                body = {"id": x["id"], "status": "done"}
+                if (d.get("remote") or {}).get("sendResult") and last:
+                    body["result"] = str(last)[:300]
+                _call("POST", d["hub"] + "/api/remote/status", body, key=d["key"])
+    st, res = _call("GET", d["hub"] + "/api/remote/inbox", key=d["key"])
+    seen = {x["id"] for x in items}
+    for c in (res.get("commands") or []) if st == 200 else []:
+        if c.get("id") in seen:
+            continue
+        ok, why, pid = check_command(d, c, items, now)
+        entry = {"id": c["id"], "fromName": str(c.get("fromName") or "")[:20], "from": c.get("from"), "text": str(c.get("text") or "")[:2000],
+                 "room": pid, "roomName": c.get("roomName"), "ts": c.get("ts"), "at": now, "status": "rejected", "reason": why, "sid": None, "seen": False}
+        if ok and REMOTE_EXEC:
+            prefix = f"[원격 지시 · {entry['fromName']}] "
+            good, msg, sid = REMOTE_EXEC(pid, prefix + entry["text"])
+            entry.update(status="started" if good else "rejected", reason="" if good else ("실행 실패: " + str(msg))[:80], sid=sid, note=msg if good else "")
+        items.append(entry)
+        _call("POST", d["hub"] + "/api/remote/status", {"id": c["id"], "status": entry["status"], "reason": entry["reason"]}, key=d["key"])
+    log["items"] = items[-200:]
+    _rlog_save(log)
+    return st
+
+
+def remote_stop(sid):
+    if not REMOTE_STOP:
+        return 500, {"ok": False, "message": "멈추기를 할 수 없어요"}
+    if not any(x.get("sid") == sid for x in _rlog().get("items", [])):
+        return 400, {"ok": False, "message": "원격 지시로 시작한 작업만 여기서 멈출 수 있어요"}
+    ok, msg = REMOTE_STOP(sid)
+    return (200 if ok else 502), {"ok": ok, "message": "멈췄어요" if ok else msg}
+
+
+def remote_seen(ids):
+    log = _rlog()
+    for x in log.get("items", []):
+        if x.get("id") in ids:
+            x["seen"] = True
+    _rlog_save(log)
+    return 200, {"ok": True}
+
+
+def send_command(to, room, text):
+    d = _me()
+    if not d:
+        return 400, {"ok": False, "message": "아직 참여하지 않았어요"}
+    st, res = _call("POST", d["hub"] + "/api/remote/command", {"to": str(to)[:20], "room": str(room)[:12], "text": str(text or "")[:2001]}, key=d["key"])
+    return (st or 502), {"ok": st == 200, "message": "지시를 보냈어요. 대표님 컴퓨터가 30초 안에 받아서 동의 범위를 다시 확인한 뒤 실행해요." if st == 200 else (res.get("error") or "보내지 못했어요")}
+
+
+def sent_commands():
+    d = _me()
+    if not d:
+        return 400, {"commands": []}
+    st, res = _call("GET", d["hub"] + "/api/remote/sent", key=d["key"])
+    return (st or 502), res
 
 
 class Pusher:
@@ -414,6 +600,10 @@ class Pusher:
         while True:
             try:
                 poll_inbox()
+            except Exception:
+                pass
+            try:
+                poll_remote()
             except Exception:
                 pass
             try:

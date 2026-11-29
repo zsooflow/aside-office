@@ -703,6 +703,66 @@ def cb_summary(rooms, show_titles, show_look=False):
 
 classboard.PUSHER.get_summary = cb_summary
 
+# ---- 원격 지시 실행 (동의 검사는 classboard.check_command가 먼저 해요) ----
+def _remote_exec(pid, text):
+    if os.environ.get("OFFICE_REMOTE_DRYRUN") == "1":
+        return True, "시험 모드: 실제로 보내지 않았어요", None
+    if not room_allowed(pid):
+        return False, "고를 수 없는 방이에요", None
+    try:
+        sid = daemon_client().create_session(pid)        # 모델·권한은 Aside 기본값 그대로 (바꾸지 않아요)
+    except aside_daemon.DaemonError as e:
+        return False, str(e), None
+    ok, msg = send_to_session(sid, "resume", text[: CFG["max_send_chars"]])
+    if not ok:
+        try:
+            daemon_client().delete_session(sid)
+        except Exception:
+            pass
+        return False, msg, None
+    _STATE["t"] = 0
+    return True, "새 채팅으로 시작했어요", sid
+
+def _remote_state(sid):
+    db = open_db()
+    try:
+        r = session_row(db, sid)
+    finally:
+        db.close()
+    if not r:
+        return None, ""
+    if r["status"] == "running":
+        return True, ""
+    last = ""
+    for m in reversed(tail_messages(sid, 0)):
+        if m["role"] == "assistant":
+            last = clean_full(m["content"][0]["text"] if m["content"] else "", 300)
+            if last:
+                break
+    return False, last
+
+def _remote_stop(sid):
+    if not SID_RE.fullmatch(sid or ""):
+        return False, "작업 id가 이상해요"
+    kw = {"creationflags": 0x08000000} if os.name == "nt" else {}
+    try:
+        p = subprocess.run([CFG["aside_cli"], "session", "stop", "--account", CFG["aside_account"], sid], capture_output=True, text=True, timeout=30, **kw)
+    except Exception as e:
+        return False, str(e)
+    return p.returncode == 0, korean_cli_error(p.stdout + p.stderr) if p.returncode else ""
+
+def _room_ok(pid):
+    if not room_allowed(pid):
+        return None
+    db = open_db()
+    try:
+        r = db.execute("select name from projects where id=? and archived_at is null", (pid,)).fetchone()
+    finally:
+        db.close()
+    return (r[0] or pid) if r else None
+
+classboard.REMOTE_EXEC, classboard.REMOTE_STATE, classboard.REMOTE_STOP, classboard.ROOM_OK = _remote_exec, _remote_state, _remote_stop, _room_ok
+
 def send_to_session(sid, mode, text):
     """Aside CLI 공식 명령으로 지시 전달. queue=지금 단계 끝나면, steer=바로 끼어들기, resume=쉬는 작업 깨우기"""
     if mode not in ("queue", "steer", "resume"):
@@ -915,6 +975,11 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as e:
                 self.send_response(500); self.end_headers(); self.wfile.write(str(e).encode())
             return
+        if u.path == "/api/classboard/remote":
+            return json_reply(self, classboard.remote_public())
+        if u.path == "/api/classboard/rsent":
+            st, res = classboard.sent_commands()
+            return json_reply(self, res, st)
         if u.path in ("/api/classboard/inbox", "/api/classboard/peers", "/api/classboard/peerlook"):
             if u.path == "/api/classboard/inbox":
                 return json_reply(self, classboard.read_inbox())
@@ -1007,6 +1072,14 @@ class Handler(SimpleHTTPRequestHandler):
                 st, res = classboard.update(ch)
             elif act == "leave":
                 st, res = classboard.leave()
+            elif act == "remote":
+                st, res = classboard.set_remote(b)
+            elif act == "remoteStop":
+                st, res = classboard.remote_stop(b.get("sid"))
+            elif act == "remoteSeen":
+                st, res = classboard.remote_seen([x for x in (b.get("ids") or []) if isinstance(x, str)][:50])
+            elif act == "rcmd":
+                st, res = classboard.send_command(b.get("to"), b.get("room"), b.get("text"))
             elif act == "message":
                 st, res = classboard.send_message(b.get("to"), b.get("text"))
             elif act == "msgstatus":

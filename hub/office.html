@@ -40,12 +40,18 @@ h1{font-size:21px;font-weight:800;letter-spacing:-.4px}h1 small{font-size:13px;c
 .empty{color:var(--sub);padding:40px;text-align:center}
 @media (max-width:860px){.mid{grid-template-columns:1fr}.stage{width:100%;height:auto;max-height:none}.plate{width:96px;padding:4px 5px}.plate .r{display:none}}
 </style></head><body>
-<header><a class="back" id="back" href="/">← 수업 보드</a><h1 id="nm">불러오는 중<small id="sub"></small></h1><span id="siteBox"></span><button id="msgBtn" style="font:700 13px inherit;font-family:inherit;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:rgba(127,127,127,.15);color:var(--ink);cursor:pointer">이 대표님께 메시지</button></header>
+<header><a class="back" id="back" href="/">← 수업 보드</a><h1 id="nm">불러오는 중<small id="sub"></small></h1><span id="siteBox"></span><button id="rcBtn" style="display:none;font:700 13px inherit;font-family:inherit;padding:8px 14px;border-radius:10px;border:1px solid #ff7a7a;background:rgba(255,90,90,.15);color:var(--ink);cursor:pointer">AI에게 지시 (동의함)</button><button id="msgBtn" style="font:700 13px inherit;font-family:inherit;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:rgba(127,127,127,.15);color:var(--ink);cursor:pointer">이 대표님께 메시지</button></header>
 <div id="mdlg" style="display:none;position:fixed;inset:0;background:rgba(5,7,20,.6);z-index:9;align-items:center;justify-content:center"><div style="width:min(520px,94vw);background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px">
 <h3 style="font-size:17px">메시지 보내기</h3><p class="note">받는 대표님 화면에 알림 카드로 떠요(자동 실행 없음, 7일 뒤 삭제).</p>
 <input id="mFrom" placeholder="보낸 사람 이름" style="width:100%;margin-top:8px;padding:8px;border-radius:9px;border:1px solid var(--line);background:rgba(0,0,0,.2);color:var(--ink);font:500 14px inherit;font-family:inherit">
 <textarea id="mTx" maxlength="2000" style="width:100%;height:110px;margin-top:8px;padding:10px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.2);color:var(--ink);font:500 14px inherit;font-family:inherit"></textarea>
 <div style="display:flex;gap:8px;margin-top:8px"><button id="mGo" style="flex:1;padding:10px;border:0;border-radius:10px;background:var(--accent);color:#1a1d33;font:700 14px inherit;font-family:inherit;cursor:pointer">보내기</button><button id="mX" style="flex:1;padding:10px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink);font:700 14px inherit;font-family:inherit;cursor:pointer">닫기</button></div><p id="mRes" class="note"></p></div></div>
+<div id="rcdlg" style="display:none;position:fixed;inset:0;background:rgba(5,7,20,.6);z-index:9;align-items:center;justify-content:center"><div style="width:min(560px,94vw);max-height:90vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px">
+<h3 style="font-size:17px">이 대표님 AI에게 지시</h3><p class="note">대표님이 동의한 방에만 보낼 수 있어요. 대표님 컴퓨터가 30초 안에 받아 동의 조건(사람·방·시간·횟수)을 다시 확인한 뒤 새 채팅으로 시작해요. 사용량은 대표님 계정에서 차감돼요. 10분 안에 실행 안 되면 만료돼요.</p>
+<select id="rcRoom" style="width:100%;margin-top:8px;padding:8px;border-radius:9px;border:1px solid var(--line);background:rgba(0,0,0,.2);color:var(--ink);font:700 14px inherit;font-family:inherit"></select>
+<textarea id="rcTx" maxlength="2000" placeholder="예: 테스트: 안녕이라고만 답해" style="width:100%;height:100px;margin-top:8px;padding:10px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.2);color:var(--ink);font:500 14px inherit;font-family:inherit"></textarea>
+<div style="display:flex;gap:8px;margin-top:8px"><button id="rcGo" style="flex:1;padding:10px;border:0;border-radius:10px;background:#ff6b5e;color:#fff;font:700 14px inherit;font-family:inherit;cursor:pointer">지시 보내기</button><button id="rcX" style="flex:1;padding:10px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink);font:700 14px inherit;font-family:inherit;cursor:pointer">닫기</button></div>
+<p id="rcRes" class="note"></p><div id="rcList" style="margin-top:8px;display:flex;flex-direction:column;gap:6px"></div></div></div>
 <div class="tabs" id="tabs"></div>
 <div class="mid"><div class="stage" id="stage"><img id="bg" src="office.png" alt="사무실"></div><div class="side" id="side"></div></div>
 <script>
@@ -97,11 +103,20 @@ async function load(){
     if(r.status===401){location.href='/';return}
     const j=await r.json();const m=(j.members||[]).find(x=>x.id===ID);
     if(!m){$('nm').textContent='이 대표님은 수업에서 나갔어요';$('side').innerHTML='';$('tabs').innerHTML='';return}
+    RCM=m.remote;$('rcBtn').style.display=m.remote?'inline-block':'none';
     await applyLook(m);render(m,j.now||Date.now())}catch(e){$('sub')&&($('sub').textContent=' · 연결 문제')}}
 $('msgBtn').onclick=()=>{$('mFrom').value=localStorage.getItem('cbTeacher')||'강사';$('mRes').textContent='';$('mdlg').style.display='flex';$('mTx').focus()};
 $('mX').onclick=()=>$('mdlg').style.display='none';
 $('mGo').onclick=async()=>{const t=$('mTx').value.trim();if(!t){$('mRes').textContent='보낼 말을 적어 주세요';return}localStorage.setItem('cbTeacher',$('mFrom').value.trim()||'강사');
   const r=await fetch('/api/admin/message',{method:'POST',headers:{Authorization:'Bearer '+KEY,'Content-Type':'application/json'},body:JSON.stringify({code:CODE,to:ID,text:t,fromName:$('mFrom').value.trim()})});const j=await r.json().catch(()=>({}));
   $('mRes').textContent=r.ok?'보냈어요':'보내지 못했어요: '+(j.error||r.status);if(r.ok)$('mTx').value=''};
+let RCM=null;const RCS={delivered:'전달됨',started:'실행 시작',rejected:'거절됨',done:'끝남'};
+async function rcList(){const r=await fetch('/api/admin/remote?id='+encodeURIComponent(ID),{headers:{Authorization:'Bearer '+KEY}});const j=await r.json().catch(()=>({}));
+  $('rcList').innerHTML=(j.commands||[]).map(c=>`<div style="border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12.5px"><b>${esc(c.fromName)}</b> · ${new Date(c.ts).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})} · ${esc(c.roomName)} · <b>${RCS[c.status]||c.status}</b>${c.reason?' ('+esc(c.reason)+')':''}<div style="white-space:pre-wrap;margin-top:3px">${esc(c.text)}</div>${c.result?`<div class="note">결과: ${esc(c.result)}</div>`:''}</div>`).join('')}
+$('rcBtn').onclick=()=>{$('rcRoom').innerHTML=(RCM.rooms||[]).map(r=>`<option value="${esc(r.t)}">${esc(r.name)}</option>`).join('');$('rcRes').textContent='';$('rcdlg').style.display='flex';rcList();$('rcTx').focus()};
+$('rcX').onclick=()=>$('rcdlg').style.display='none';
+$('rcGo').onclick=async()=>{const t=$('rcTx').value.trim();if(!t){$('rcRes').textContent='지시를 적어 주세요';return}
+  const r=await fetch('/api/admin/remote',{method:'POST',headers:{Authorization:'Bearer '+KEY,'Content-Type':'application/json'},body:JSON.stringify({code:CODE,to:ID,room:$('rcRoom').value,text:t,fromName:localStorage.getItem('cbTeacher')||'강사'})});
+  const j=await r.json().catch(()=>({}));$('rcRes').textContent=r.ok?'보냈어요. 대표님 컴퓨터가 확인하는 중…':'보내지 못했어요: '+(j.error||r.status);if(r.ok){$('rcTx').value='';rcList();setTimeout(rcList,20000);setTimeout(rcList,45000)}};
 load();setInterval(load,5000);
 </script></body></html>

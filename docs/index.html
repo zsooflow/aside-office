@@ -127,6 +127,19 @@ header .sync{margin-left:auto;font-size:12px;color:var(--sub)}
 .pc h4{font-size:14px;font-weight:800;display:flex;gap:6px;align-items:center}.pc h4 small{color:var(--sub);font-weight:500}
 .pc .rr{font-size:12px;color:var(--sub);margin-top:4px}.pc .rr b{color:var(--ink)}
 .pc button{margin-top:8px;width:100%;font:700 12px P,sans-serif;padding:7px;border-radius:9px;border:1px solid var(--line);background:rgba(255,255,255,.07);color:var(--ink);cursor:pointer}
+/* 원격 지시 */
+.rbar{display:none;border-radius:12px;padding:10px;background:rgba(255,80,80,.14);border:1px solid rgba(255,90,90,.55);font-size:12px;line-height:1.45}
+.rbar.on{display:block}.rbar b{color:#ff8a80;font-size:13px}
+.rbar button{margin-top:7px;width:100%;font:800 13px P,sans-serif;padding:9px;border-radius:9px;border:0;background:#ff5a5a;color:#fff;cursor:pointer}
+.rbar a{color:var(--sub);cursor:pointer;text-decoration:underline}
+#rmt .box{max-height:92vh;overflow:auto;width:min(640px,100%)}
+#rmt label.f{display:block;font-size:12px;color:var(--sub);font-weight:700;margin-top:12px}
+#rmt .opts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}#rmt .opts label{display:flex;gap:6px;align-items:center;padding:7px 10px;border-radius:9px;border:1px solid var(--line);font-size:13px;cursor:pointer}
+#rmt input[type=number]{width:70px;font:700 13px P,sans-serif;padding:6px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+#rmt .warn{margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(255,180,0,.1);border:1px solid rgba(255,180,0,.4);font-size:12.5px;line-height:1.5}
+#rmt .lg{margin-top:12px;display:flex;flex-direction:column;gap:6px}#rmt .li{border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12.5px}
+#rmt .li .t{white-space:pre-wrap;word-break:break-word;margin-top:3px}#rmt .li button{font:700 11.5px P,sans-serif;padding:5px 9px;border-radius:8px;border:1px solid var(--line);background:rgba(255,255,255,.07);color:var(--ink);cursor:pointer;margin:5px 5px 0 0}
+.mc.rc{border-color:#ff7a7a}
 /* 대화 불러오기·검색 */
 .chat .ch{flex-wrap:wrap}
 .srch{margin-left:auto;display:flex;gap:6px;align-items:center}
@@ -186,6 +199,8 @@ header .sync{margin-left:auto;font-size:12px;color:var(--sub)}
   <button class="send" id="composeBtn" style="display:none;border:0;cursor:pointer;font-family:P,sans-serif">지시 보내기</button>
   <button class="cbbtn" id="cbBtn">수업 보드 공유 <span id="cbDot"></span></button>
   <button class="cbbtn" id="peerBtn" style="display:none">수업 보드 보기 · 메시지</button>
+  <button class="cbbtn" id="rmtBtn" style="display:none">내 AI 원격 지시 (동의)</button>
+  <div class="rbar" id="rbar"></div>
   <a class="tglink" id="send" style="display:none" target="_blank" rel="noopener">텔레그램으로 보내기 ↗</a>
   <div class="foot">작업 기록을 5초마다 바뀐 것만 읽어요.<br>Aside 데이터는 읽기만 해요.</div>
 </aside>
@@ -219,6 +234,12 @@ header .sync{margin-left:auto;font-size:12px;color:var(--sub)}
   <div class="res" id="cbRes"></div>
 </div></div>
 <div class="msgs" id="msgs"></div>
+<div class="sheet" id="rmt"><div class="box">
+  <h3>내 AI 원격 지시 (동의)</h3><p>허락한 사람이 내 Aside 방에 일을 시킬 수 있어요. 지시가 오면 이 컴퓨터가 아래 조건을 다시 확인하고, 맞을 때만 그 방에 새 채팅으로 시작해요. 모델·권한은 내 Aside 기본값 그대로예요.</p>
+  <div id="rmtBody"></div><div class="res" id="rmtRes"></div>
+  <label class="f">기록 (누가 · 언제 · 무슨 지시)</label><div class="lg" id="rmtLog"></div>
+  <div class="bt"><button id="rmtX">닫기</button></div>
+</div></div>
 <div class="sheet" id="peers"><div class="box">
   <h3>수업 보드 (참여자용)</h3><p>다른 대표님이 '수업 모두에게'로 연 방만 보여요. 메시지는 받는 사람 화면에 알림 카드로 떠요(자동 실행 없음).</p>
   <div class="pg" id="pg"></div>
@@ -456,7 +477,7 @@ cpEl('cpGo').onclick=async()=>{const res=cpEl('cpRes');const text=cpEl('cpText')
 let CB=null;
 async function cbLoad(rooms,titles){if(DEMO)return {status:{joined:false,defaultHub:'https://aside-classboard.vercel.app'},preview:{note:'예시 화면이라 실제로 보내지 않아요'},local:true};
   const sv=document.getElementById('cbSite');const q=rooms?`?rooms=${encodeURIComponent(rooms.join(','))}&titles=${titles?'true':'false'}&site=${encodeURIComponent(sv?sv.value.trim():'')}`:'';const r=await fetch('api/classboard'+q,{cache:'no-store'});return r.json()}
-async function cbDot(){try{const j=await cbLoad();const s=j.status||{};const d=$cb('cbDot');d.className=s.joined&&s.enabled?(s.lastError?'err':'on'):'';$cb('peerBtn').style.display=s.joined?'flex':'none';if(j.local&&s.joined&&s.enabled&&s.showLook!==false)cbSyncLook(false,s)}catch(e){}}
+async function cbDot(){try{const j=await cbLoad();const s=j.status||{};const d=$cb('cbDot');d.className=s.joined&&s.enabled?(s.lastError?'err':'on'):'';$cb('peerBtn').style.display=s.joined?'flex':'none';$cb('rmtBtn').style.display=s.joined&&j.local?'flex':'none';if(j.local&&s.joined&&s.enabled&&s.showLook!==false)cbSyncLook(false,s)}catch(e){}}
 /* 꾸민 사무실: 지금 테마 배경(최대 1280px·260KB)과 명찰 그림(96px)을 작게 만들어 허브로. 그림이 같으면 안 올려요. */
 let LOOK_BUSY=false;
 const sha1hex=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-1',new TextEncoder().encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join('');
@@ -533,15 +554,64 @@ async function pollInbox(){if(DEMO)return;try{const j=await (await fetch('api/cl
 async function openPeers(to){const pg=document.getElementById('pg');pg.innerHTML='<div class="empty">불러오는 중…</div>';document.getElementById('peers').classList.add('on');document.getElementById('pRes').textContent='';
   try{const j=await (await fetch('api/classboard/peers',{cache:'no-store'})).json();if(j.error)throw new Error(j.error);const ms=j.members||[];
     pg.innerHTML=ms.map(m=>{const rs=(m.summary&&m.summary.rooms)||[];const run=rs.reduce((a,r)=>a+r.running,0),st=rs.reduce((a,r)=>a+r.staff,0);
-      return `<div class="pc"><h4>${esc(m.name)}${m.me?' <small>(나)</small>':''}</h4>${rs.length?rs.map(r=>`<div class="rr"><b>${esc(r.name)}</b> · ${r.running?r.running+'명 일하는 중':'쉬는 중'} · 직원 ${r.staff} · 오늘 ${r.doneToday}</div>`).join(''):'<div class="rr">수업에 공개한 방이 없어요</div>'}${m.summary&&m.summary.site?`<div class="rr"><a href="${esc(m.summary.site)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">사이트 열기 ↗</a></div>`:''}${m.me?'':`<button data-to="${esc(m.id)}">메시지</button>`}</div>`}).join('');
+      return `<div class="pc"><h4>${esc(m.name)}${m.me?' <small>(나)</small>':''}</h4>${rs.length?rs.map(r=>`<div class="rr"><b>${esc(r.name)}</b> · ${r.running?r.running+'명 일하는 중':'쉬는 중'} · 직원 ${r.staff} · 오늘 ${r.doneToday}</div>`).join(''):'<div class="rr">수업에 공개한 방이 없어요</div>'}${m.summary&&m.summary.site?`<div class="rr"><a href="${esc(m.summary.site)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">사이트 열기 ↗</a></div>`:''}${m.me?'':`<button data-to="${esc(m.id)}">메시지</button>`}${m.remote?`<button data-rc="${esc(m.id)}" style="border-color:#ff7a7a">AI에게 지시 (동의함)</button>`:''}</div>`}).join('');
     document.getElementById('pTo').innerHTML='<option value="all">모두에게</option>'+ms.filter(m=>!m.me).map(m=>`<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
     if(to&&to!=='teacher')document.getElementById('pTo').value=to;
     pg.querySelectorAll('button[data-to]').forEach(b=>b.onclick=()=>{document.getElementById('pTo').value=b.dataset.to;document.getElementById('pTx').focus()});
+    pg.querySelectorAll('button[data-rc]').forEach(b=>b.onclick=async()=>{const m=ms.find(x=>x.id===b.dataset.rc);const rooms=m.remote.rooms||[];
+      const pick=rooms.length>1?prompt('어느 방에 시킬까요? 번호: '+rooms.map((r,i)=>(i+1)+') '+r.name).join(' '),'1'):'1';const room=rooms[(+pick||1)-1];if(!room)return;
+      const t=prompt(m.name+'님 AI에게 ['+room.name+'] 방에서 시킬 일 (2000자까지)');if(!t)return;
+      const j2=await cbMsgAct({action:'rcmd',to:m.id,room:room.t,text:t});alert(j2.message||'')});
   }catch(e){pg.innerHTML='<div class="empty">수업 보드를 불러오지 못했어요: '+esc(e.message)+'</div>'}}
 document.getElementById('pGo').onclick=async()=>{const t=document.getElementById('pTx').value.trim(),r=document.getElementById('pRes');if(!t){r.textContent='보낼 말을 적어 주세요';return}
   const j=await cbMsgAct({action:'message',to:document.getElementById('pTo').value,text:t});r.className='res '+(j.ok?'ok':'bad');r.textContent=j.message||'';if(j.ok)document.getElementById('pTx').value=''};
 document.getElementById('pX').onclick=()=>document.getElementById('peers').classList.remove('on');
 document.getElementById('peerBtn').onclick=()=>openPeers();
 setInterval(pollInbox,30000);setTimeout(pollInbox,2500);
+
+/* ---- 원격 지시 (동의) ---- */
+let RMT=null;const RSEEN=new Set();
+const tm=ms=>new Date(ms).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'});
+const RST={started:'실행 시작',done:'끝남',rejected:'실행 안 함'};
+async function rmtLoad(){if(DEMO)return null;try{RMT=await (await fetch('api/classboard/remote',{cache:'no-store'})).json()}catch(e){RMT=null}return RMT}
+async function rmtTick(){const j=await rmtLoad();if(!j)return;const r=j.remote||{};const bar=document.getElementById('rbar');
+  bar.className='rbar'+(r.active?' on':'');
+  if(r.active)bar.innerHTML=`<b>● 원격 지시 켜짐</b><br>${r.until?tm(r.until)+'까지':'직접 끌 때까지'} · 시간당 ${r.perHour}개 · 방 ${(r.rooms||[]).length}개<br><a id="rbLog">기록 보기</a><button id="rbOff">원격 지시 바로 끄기</button>`;
+  if(r.active){document.getElementById('rbOff').onclick=rmtOff;document.getElementById('rbLog').onclick=openRmt}
+  const box=document.getElementById('msgs');box.querySelectorAll('.mc.rc').forEach(e=>e.remove());
+  const fresh=(j.log||[]).filter(x=>!x.seen&&!RSEEN.has(x.id)).slice(0,3);
+  fresh.forEach(x=>{const el=document.createElement('div');el.className='mc rc';
+    el.innerHTML=`<div class="h">🤖 <b>${esc(x.fromName)}</b>님 지시 · ${tm(x.at)}</div><div class="x">${x.status==='rejected'?'실행 안 함: '+esc(x.reason):'['+esc(x.roomName||'')+'] 방에서 일을 시작했어요'}\n“${esc(x.text.slice(0,200))}”</div>
+      <div class="bb">${x.sid?'<button class="main" data-a="open">채팅 보기</button><button data-a="stop">이 작업 멈추기</button>':''}<button data-a="ok">확인</button><button data-a="off">원격 지시 끄기</button></div>`;
+    el.querySelectorAll('button').forEach(b=>b.onclick=async()=>{const a=b.dataset.a;
+      if(a==='open'){const r0=D.rooms.find(rr=>rr.agents.some(ag=>ag.id===x.sid));if(r0){cur=r0.id;render()}openConv((r0&&r0.agents.find(ag=>ag.id===x.sid))||{id:x.sid,name:'원격 지시 작업'})}
+      if(a==='stop'){const j2=await cbMsgAct({action:'remoteStop',sid:x.sid});alert(j2.message||'')}
+      if(a==='off'){await rmtOff()}
+      RSEEN.add(x.id);await cbMsgAct({action:'remoteSeen',ids:[x.id]});rmtTick()});
+    box.prepend(el)})}
+async function rmtOff(){const j=await cbMsgAct({action:'remote',on:false});alert(j.message||'원격 지시를 껐어요');rmtTick();if(document.getElementById('rmt').classList.contains('on'))openRmt()}
+async function openRmt(){const j=await rmtLoad()||{};const r=j.remote||{};const b=document.getElementById('rmtBody');document.getElementById('rmtRes').textContent='';
+  const ps=(D.projects&&D.projects.length)?D.projects:D.rooms.map(x=>({id:x.id,name:x.name}));let peers=[];try{peers=((await (await fetch('api/classboard/peers')).json()).members||[]).filter(m=>!m.me)}catch(e){}
+  const a=r.allow||{teacher:true},rs=r.rooms||[];
+  b.innerHTML=(r.active?`<div class="stat"><b style="color:#ff8a80">● 켜짐</b> · ${r.until?tm(r.until)+'까지':'직접 끌 때까지'}</div>`:'')+`
+   <label class="f">허용할 사람</label><div class="opts"><label><input type="checkbox" id="raT" ${a.teacher!==false?'checked':''}>강사</label><label><input type="checkbox" id="raA" ${a.all?'checked':''}>수업 모두</label>${peers.map(p=>`<label><input type="checkbox" class="raI" value="${esc(p.id)}" ${(a.ids||[]).includes(p.id)?'checked':''}>${esc(p.name)}</label>`).join('')}</div>
+   <label class="f">허용할 방 (1~2개만, 수업용 방 권장)</label><div class="opts">${ps.map(p=>`<label><input type="checkbox" class="raR" value="${esc(p.id)}" ${rs.includes(p.id)?'checked':''}>${esc(p.name)}</label>`).join('')}</div>
+   <label class="f">허용 시간</label><div class="opts"><label><input type="radio" name="raD" value="1h" ${r.duration==='1h'?'checked':''}>1시간</label><label><input type="radio" name="raD" value="class" ${!r.duration||r.duration==='class'?'checked':''}>오늘 수업 끝까지(최대 6시간)</label><label><input type="radio" name="raD" value="manual" ${r.duration==='manual'?'checked':''}>직접 끌 때까지</label></div>
+   <label class="f">시간당 최대 지시 수 <input type="number" id="raN" min="1" max="20" value="${r.perHour||5}"></label>
+   <label class="f" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="raS" ${r.sendResult?'checked':''}> 결과 요약 보내기 (끝나면 마지막 답 300자를 보낸 사람에게)</label>
+   <div class="warn">⚠️ 지시로 시작한 작업은 <b>내 Aside 계정의 사용량</b>에서 차감돼요. 허락한 방 안에서 내 Aside 기본 권한으로 일하니, 수업용 방만 고르세요. 언제든 왼쪽 빨간 버튼으로 바로 끌 수 있어요.</div>
+   <div class="bt"><button class="main" id="raGo">${r.active?'바꾸기':'동의하고 켜기'}</button>${r.active?'<button id="raOff" style="background:#ff5a5a;color:#fff">바로 끄기</button>':''}</div>`;
+  b.querySelectorAll('.raR').forEach(el=>el.onchange=()=>{const c=[...b.querySelectorAll('.raR:checked')];if(c.length>2){el.checked=false;alert('방은 2개까지만 고를 수 있어요')}});
+  document.getElementById('raGo').onclick=async()=>{const body={action:'remote',on:true,allow:{teacher:document.getElementById('raT').checked,all:document.getElementById('raA').checked,ids:[...b.querySelectorAll('.raI:checked')].map(x=>x.value)},
+    rooms:[...b.querySelectorAll('.raR:checked')].map(x=>x.value),duration:(b.querySelector('input[name=raD]:checked')||{}).value,perHour:+document.getElementById('raN').value||5,sendResult:document.getElementById('raS').checked};
+    const j2=await cbMsgAct(body);const res=document.getElementById('rmtRes');res.className='res '+(j2.ok?'ok':'bad');res.textContent=j2.message||'';rmtTick();if(j2.ok)setTimeout(openRmt,400)};
+  const off=document.getElementById('raOff');if(off)off.onclick=rmtOff;
+  document.getElementById('rmtLog').innerHTML=(j.log||[]).map(x=>`<div class="li"><b>${esc(x.fromName)}</b> · ${tm(x.at)} · ${esc(x.roomName||'')} · <b>${RST[x.status]||x.status}</b>${x.reason?' ('+esc(x.reason)+')':''}<div class="t">${esc(x.text)}</div>${x.sid?`<button data-open="${esc(x.sid)}">채팅 보기</button>${x.status==='started'?`<button data-stop="${esc(x.sid)}">이 작업 멈추기</button>`:''}`:''}</div>`).join('')||'<div class="note" style="color:var(--sub);font-size:12px">아직 받은 지시가 없어요.</div>';
+  document.querySelectorAll('#rmtLog [data-open]').forEach(el=>el.onclick=()=>{document.getElementById('rmt').classList.remove('on');openConv({id:el.dataset.open,name:'원격 지시 작업'})});
+  document.querySelectorAll('#rmtLog [data-stop]').forEach(el=>el.onclick=async()=>{const j2=await cbMsgAct({action:'remoteStop',sid:el.dataset.stop});alert(j2.message||'');openRmt()});
+  document.getElementById('rmt').classList.add('on')}
+document.getElementById('rmtX').onclick=()=>document.getElementById('rmt').classList.remove('on');
+document.getElementById('rmtBtn').onclick=openRmt;
+setInterval(rmtTick,15000);setTimeout(rmtTick,3000);
 load();setInterval(load,5000);
 </script></body></html>
