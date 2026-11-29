@@ -136,6 +136,10 @@ def look_of(T, team, task, is_lead, pid):
     elif team:
         look.update((T.get("teams") or {}).get(team) or {})
     look.update((T.get("members") or {}).get(task) or {})
+    pool = T.get("member_pool") or []
+    if not is_lead and not look.get("image") and pool:
+        # 팀 그림이 없는 직원은 member_pool 그림 중 하나를 작업 이름 기준으로 고정해서 써요(옷·모자만 다른 같은 캐릭터용).
+        look["image"] = pool[int(hashlib.md5((task or "").encode()).hexdigest(), 16) % len(pool)]
     return {"emoji": look.get("emoji", ""), "image": look.get("image", ""), "color": look.get("color", "")}
 
 CLEAN_RES = [
