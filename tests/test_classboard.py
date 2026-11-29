@@ -1,0 +1,81 @@
+"""수업 보드 단위 시험 (인터넷·실제 허브 없이). 사용: python tests/test_classboard.py
+
+- 오피스가 만드는 요약(build_summary)에 대화·경로·id가 안 들어가는지
+- 허브(파이썬 판, 메모리 DB)가 허용한 칸만 저장하는지, 키 없으면 401, 나가면 삭제되는지, 7일 지나면 지워지는지
+- 오피스 참여·나가기(classboard.join/leave)가 쓰기 키를 600 파일에만 두는지
+"""
+import json, os, sys, tempfile, threading, time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "hub"))
+import classboard, local_hub  # noqa: E402
+
+checks = []
+def ok(name, cond):
+    checks.append((name, bool(cond))); print(("PASS " if cond else "FAIL ") + name)
+
+# 1) 오피스 요약
+SECRET = "비밀 대화 sk-ant-xxxxxxxxxxxxxxxxxxxxxx /Users/kim/secret.txt"
+state = {"rooms": [{"id": "brand", "name": "달빛랩", "agents": [
+    {"id": "S1", "name": "팀장", "lead": True, "status": "run", "model": "Opus 5.5", "updated": 1, "role": "연말 캠페인 " + SECRET, "now": SECRET, "look": {"image": "/Users/x.png"}},
+    {"id": "S2", "name": "사극 1화", "lead": False, "tag": "드라마팀", "status": "done", "model": "Sonnet 5", "updated": 2, "role": "[드라마팀] 사극 1화", "now": SECRET},
+]}], "projects": [{"id": "brand", "name": "달빛랩"}]}
+s0 = classboard.build_summary(state, ["brand"], False, lambda p: 3, {"brand": "달빛랩"})
+txt = json.dumps(s0, ensure_ascii=False)
+ok("요약에 대화·경로·토큰 없음", "비밀" not in txt and "sk-" not in txt and "/Users" not in txt and "S1" not in txt)
+ok("요약에 작업 제목 없음(기본 끔)", "연말 캠페인" not in txt and "사극 1화" not in txt)
+ok("요약 숫자 맞음", s0["rooms"][0]["staff"] == 2 and s0["rooms"][0]["running"] == 1 and s0["rooms"][0]["doneToday"] == 3)
+ok("팀 이름 들어감", {t["name"] for t in s0["rooms"][0]["teams"]} == {"팀장", "드라마팀"})
+s1 = classboard.build_summary(state, ["brand"], True, lambda p: 0, {}, mask=lambda s: s.replace("sk-ant-xxxxxxxxxxxxxxxxxxxxxx", "••••"))
+ok("제목 켜면 제목만(40자) 들어감", any(m.get("title") for m in s1["rooms"][0]["members"]) and all(len(m.get("title", "")) <= 40 for m in s1["rooms"][0]["members"]))
+
+# 2) 허브 (파이썬 판)
+ADMIN = "test-admin-key"
+srv, hub = local_hub.serve(0, ":memory:", ADMIN)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+H = f"http://127.0.0.1:{srv.server_address[1]}"
+call = classboard._call
+st, _ = call("GET", H + "/api/admin/classes"); ok("관리자 키 없으면 401", st == 401)
+st, c = call("POST", H + "/api/admin/class", {"name": "시험"}, key=ADMIN); code = c.get("code", "")
+ok("수업 코드 6자리", st == 200 and len(code) == 6)
+st, _ = call("POST", H + "/api/join", {"code": "XXXXXX", "name": "a"}); ok("틀린 코드 404", st == 404)
+st, _ = call("POST", H + "/api/join", {"code": code, "name": ""}); ok("이름 없으면 400", st == 400)
+st, j = call("POST", H + "/api/join", {"code": code, "name": "김대표"}); key = j.get("key")
+ok("참여하면 쓰기 키", st == 200 and key)
+evil = {"rooms": [{"name": "방", "staff": 1, "running": 1, "conversation": SECRET, "members": [{"status": "run", "text": SECRET, "path": "/Users/a"}]}], "token": "sk-zzz"}
+st, _ = call("PUT", H + "/api/summary", {"summary": evil}, key=key); ok("요약 저장 200", st == 200)
+st, _ = call("PUT", H + "/api/summary", {"summary": evil}, key=key); ok("10초 안 다시 보내면 429", st == 429)
+st, _ = call("PUT", H + "/api/summary", {"summary": evil}, key="wrong"); ok("틀린 쓰기 키 401", st == 401)
+stored = hub.db.execute("select summary, key_hash from members").fetchone()
+ok("허브 저장값에 대화·경로·토큰 없음", "비밀" not in stored[0] and "/Users" not in stored[0] and "sk-" not in stored[0] and "conversation" not in stored[0])
+ok("허브는 쓰기 키 원문을 저장 안 함", key not in stored[1] and key not in stored[0])
+st, b = call("GET", H + "/api/admin/board?code=" + code, key=ADMIN)
+ok("보드에 1명", st == 200 and len(b["members"]) == 1 and b["members"][0]["name"] == "김대표")
+st, _ = call("DELETE", H + "/api/me", key=key); ok("나가기 200", st == 200)
+ok("나가면 허브에서 삭제", hub.db.execute("select count(*) from members").fetchone()[0] == 0)
+# 7일 자동 삭제
+st, j2 = call("POST", H + "/api/join", {"code": code, "name": "오래된 대표"})
+hub.db.execute("update members set updated=?", (local_hub.now_ms() - local_hub.WEEK_MS - 1000,)); hub.db.commit()
+call("GET", H + "/api/health")
+ok("7일 지난 요약 자동 삭제", hub.db.execute("select count(*) from members").fetchone()[0] == 0)
+
+# 3) 오피스 참여·나가기 (쓰기 키는 600 파일에만)
+tmp = tempfile.mkdtemp()
+classboard.STORE = os.path.join(tmp, "classboard.json")
+classboard.PUSHER.get_summary = lambda rooms, t: s0
+st, r = classboard.join(H, code, "박대표", ["brand"], False)
+ok("오피스 참여 200", st == 200 and r["status"]["joined"])
+ok("화면용 상태에 쓰기 키 없음", "key" not in r["status"] and "member" not in r["status"])
+if os.name != "nt":
+    ok("참여 정보 파일 권한 600", oct(os.stat(classboard.STORE).st_mode)[-3:] == "600")
+ok("한 번 보내기 200", classboard.PUSHER.push_once(force=True) == 200)
+ok("내용 그대로면 다시 안 보냄", classboard.PUSHER.push_once() == "same")
+st, r = classboard.leave()
+ok("오피스 나가기 → 허브 삭제", st == 200 and hub.db.execute("select count(*) from members").fetchone()[0] == 0 and not os.path.exists(classboard.STORE))
+ok("http 허브 주소는 거절(로컬 시험 주소 빼고)", not classboard.valid_hub("http://example.com") and classboard.valid_hub("https://x.vercel.app"))
+srv.shutdown()
+
+bad = [n for n, c in checks if not c]
+print(f"\n{len(checks) - len(bad)}/{len(checks)} 통과")
+sys.exit(1 if bad else 0)

@@ -12,6 +12,7 @@ import json, os, re, sqlite3, time, glob, secrets, socket, subprocess, threading
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 import aside_daemon
+import classboard
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
@@ -681,6 +682,24 @@ def cached_state(ttl=2.0):
         _STATE.update(t=time.time(), v=st)
         return st
 
+# ---- 수업 보드 공유: 요약만 만들어요 ----
+def done_today(pid):
+    t0 = time.mktime(time.localtime()[:3] + (0, 0, 0, 0, 0, -1))
+    db = open_db()
+    try:
+        return db.execute(f"select count(*) from sessions where project_id=? and updated_at>=? and status!='running' and {SESS_OK}",
+                          (pid, t0)).fetchone()[0]
+    finally:
+        db.close()
+
+def cb_summary(rooms, show_titles):
+    st = cached_state()
+    names = {p["id"]: p["name"] for p in st.get("projects", [])}
+    rooms = [r for r in rooms if room_allowed(r)]
+    return classboard.build_summary(st, rooms, show_titles, done_today, names, mask)
+
+classboard.PUSHER.get_summary = cb_summary
+
 def send_to_session(sid, mode, text):
     """Aside CLI 공식 명령으로 지시 전달. queue=지금 단계 끝나면, steer=바로 끼어들기, resume=쉬는 작업 깨우기"""
     if mode not in ("queue", "steer", "resume"):
@@ -893,6 +912,16 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as e:
                 self.send_response(500); self.end_headers(); self.wfile.write(str(e).encode())
             return
+        if u.path == "/api/classboard":
+            d = classboard.load()
+            q = parse_qs(u.query)
+            rooms = q["rooms"][0].split(",") if q.get("rooms") else (d.get("rooms") or [])
+            show = (q.get("titles") or [str(bool(d.get("showTitles"))).lower()])[0] == "true"
+            try:
+                preview = cb_summary([r for r in rooms if r], show)
+            except Exception as e:
+                preview = {"error": str(e)}
+            return json_reply(self, {"status": classboard.public(d), "preview": preview, "local": self._is_local()})
         if u.path in ("/api/history", "/api/room_history", "/api/search"):
             q = parse_qs(u.query)
             g = lambda k, d=None: (q.get(k) or [d])[0]
@@ -943,6 +972,28 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if not self._authed():
             self.send_response(401); self.end_headers(); return
+        if u.path == "/api/classboard":
+            if not self._is_local():
+                return json_reply(self, {"ok": False, "message": "수업 보드 설정은 이 컴퓨터에서만 바꿀 수 있어요"}, 403)
+            n = int(self.headers.get("Content-Length") or 0)
+            try:
+                b = json.loads(self.rfile.read(min(n, 20000)) or b"{}")
+            except Exception:
+                return json_reply(self, {"ok": False, "message": "요청 형식이 이상해요"}, 400)
+            act = b.get("action")
+            rooms = [r for r in (b.get("rooms") or []) if isinstance(r, str) and room_allowed(r)]
+            if act == "join":
+                st, res = classboard.join(b.get("hub"), b.get("code"), b.get("name"), rooms, b.get("showTitles"))
+            elif act == "update":
+                ch = {k: b[k] for k in ("showTitles", "enabled", "name") if k in b}
+                if "rooms" in b:
+                    ch["rooms"] = rooms
+                st, res = classboard.update(ch)
+            elif act == "leave":
+                st, res = classboard.leave()
+            else:
+                st, res = 400, {"ok": False, "message": "알 수 없는 동작이에요"}
+            return json_reply(self, res, st)
         if u.path == "/api/compose":
             n = int(self.headers.get("Content-Length") or 0)
             if n > 64_000:
@@ -981,6 +1032,8 @@ def lan_ip():
 
 if __name__ == "__main__":
     srv = ThreadingHTTPServer((CFG["host"], CFG["port"]), Handler)
+    if os.environ.get("OFFICE_CLASSBOARD", "1") != "0":
+        classboard.PUSHER.start()
     print(f"Aside Office (나만의 작은 Aside 작업실): http://localhost:{CFG['port']}")
     if CFG["host"] in ("0.0.0.0", "::"):
         print(f"폰(같은 와이파이): http://{lan_ip()}:{CFG['port']}  (처음 열 때 접속 코드 입력)")
