@@ -109,12 +109,28 @@ def setup():
     print(f"  폰 주소 만들기:   tailscale serve --bg --https=8443 http://127.0.0.1:{env['OFFICE_PORT']}")
     return ok
 
+def pick_python():
+    """launchd가 혼자 띄울 수 있는 파이썬을 고른다.
+    Aside/에디터 안에 묶인 파이썬(~/.aside/runtime 등)은 밖에서 실행하면 깨질 수 있어 피한다."""
+    import shutil
+    bad = (str(HOME / ".aside"), "/Applications/Aside", ".app/Contents")
+    cands = [sys.executable, "/opt/homebrew/bin/python3", "/usr/local/bin/python3",
+             shutil.which("python3") or "", "/usr/bin/python3"]
+    for c in cands:
+        if not c or any(b in c for b in bad) or not Path(c).exists():
+            continue
+        r = subprocess.run([c, "-c", "import encodings, sqlite3, json; print('ok')"],
+                           capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", "HOME": str(HOME)})
+        if r.stdout.strip() == "ok":
+            return c
+    return "/usr/bin/python3"
+
 def install_service():
     if WIN:
         print("Windows는 windows\\install-autostart.ps1 을 쓰세요."); return
     if not TOKEN.exists():
         setup()
-    py = sys.executable
+    py = pick_python()
     tpl = (REPO / "deploy/com.aside-office.plist.template").read_text(encoding="utf-8")
     xml = tpl.replace("__PYTHON__", py).replace("__REPO__", str(REPO)).replace("__HOME__", str(HOME))
     PLIST.parent.mkdir(parents=True, exist_ok=True)
