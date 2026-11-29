@@ -15,7 +15,7 @@ button{width:100%;margin-top:12px;font-size:17px;font-weight:700;padding:14px;bo
 <p>나만의 작은 Aside 작업실이에요.<br>처음 한 번만 <b>접속 코드</b>를 붙여 넣어 주세요.</p>
 <input id="c" type="password" autocomplete="current-password" placeholder="접속 코드 붙여넣기" autofocus>
 <button id="go">들어가기</button><div class="e" id="e"></div>
-<p style="font-size:12.5px;margin-top:22px">코드는 내 컴퓨터에서 꺼내요.<br>Mac: <code>python3 scripts/setup.py --copy-code</code><br>Windows: <code>windows\copy-code.ps1</code></p>
+<p style="font-size:12.5px;margin-top:22px">코드는 내 컴퓨터에서 꺼내요.<br>Mac: <code>pbcopy &lt; ~/.aside-office/token</code><br>Windows: <code>windows\copy-code.ps1</code></p>
 </div><script>
 const go=async()=>{const code=document.getElementById('c').value.trim();if(!code)return;
 const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code})});
