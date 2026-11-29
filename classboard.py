@@ -396,6 +396,7 @@ def poll_inbox():
 REMOTE_EXEC = None        # server.py: (pid, text) -> (ok, message, session_id)
 REMOTE_STATE = None       # server.py: (session_id) -> (running, last_answer)
 REMOTE_STOP = None        # server.py: (session_id) -> (ok, message)
+REMOTE_REPLIES = None     # server.py: (session_id, since_ts) -> (running, [(ts, 답)])
 ROOM_OK = None            # server.py: (pid) -> 방 이름 or None
 DURATIONS = {"1h": 3600, "class": 6 * 3600, "manual": 0}
 
@@ -458,7 +459,7 @@ def set_remote(cfg: dict):
         until = now + DURATIONS[dur] * 1000 if DURATIONS[dur] else None
         per = max(1, min(20, int(cfg.get("perHour") or 5)))
         d["remote"] = {"on": True, "allow": allow, "rooms": rooms, "duration": dur, "until": until, "perHour": per,
-                       "sendResult": bool(cfg.get("sendResult")), "since": now}
+                       "sendResult": cfg.get("sendResult", True) is not False, "since": now}   # 기본 켬: AI 답을 보낸 사람 채팅에
         save(d)
     consent = {"on": True, "allow": allow, "rooms": [{"t": room_token(d, p), "name": names[p]} for p in rooms], "until": until or 0, "perHour": per}
     st, res = _call("PUT", d["hub"] + "/api/remote/consent", consent, key=d["key"])
@@ -519,16 +520,8 @@ def _poll_remote():
         d = load()
     log = _rlog()
     items = log.setdefault("items", [])
-    # 실행한 작업이 끝났는지 확인 → 끝남(+결과 요약은 켰을 때만)
-    for x in items:
-        if x.get("status") == "started" and x.get("sid") and REMOTE_STATE:
-            running, last = REMOTE_STATE(x["sid"])
-            if running is False:
-                x["status"] = "done"
-                body = {"id": x["id"], "status": "done"}
-                if (d.get("remote") or {}).get("sendResult") and last:
-                    body["result"] = str(last)[:300]
-                _call("POST", d["hub"] + "/api/remote/status", body, key=d["key"])
+    # 실행한 작업이 끝났는지 확인 → 끝남(+AI 답은 '결과 보내기'를 켰을 때만)
+    _sync_results(d, items, now)
     st, res = _call("GET", d["hub"] + "/api/remote/inbox", key=d["key"])
     seen = {x["id"] for x in items}
     for c in (res.get("commands") or []) if st == 200 else []:
@@ -546,6 +539,83 @@ def _poll_remote():
     log["items"] = items[-200:]
     _rlog_save(log)
     return st
+
+
+REPLY_FOLLOW_MS = 30 * 60 * 1000   # 끝난 뒤에도 30분 동안은 이어진 답을 보내요
+REPLY_MAX = 1500                   # 답 하나 최대 글자 (서버가 비밀값을 가린 뒤)
+REPLIES_PER_CMD = 20               # 지시 하나에 보내는 답 수 한도
+
+
+def _tracked(x, now, share):
+    if not x.get("sid") or x.get("status") not in ("started", "done"):
+        return False
+    if x["status"] == "started":
+        return True
+    return share and now - int(x.get("doneAt") or x.get("at") or 0) < REPLY_FOLLOW_MS and int(x.get("nReplies") or 0) < REPLIES_PER_CMD
+
+
+def _sync_results(d, items, now):
+    """원격 지시로 시작한 작업의 상태·새 AI 답을 보낸 사람에게. 이 컴퓨터(로컬 DB)만 읽고, 바뀐 게 있을 때만 허브에 보내요."""
+    share = (d.get("remote") or {}).get("sendResult", True) is not False
+    changed = False
+    for x in items:
+        if not _tracked(x, now, share):
+            continue
+        if REMOTE_REPLIES:
+            running, replies = REMOTE_REPLIES(x["sid"], int(x.get("replyTs") or 0))
+        elif REMOTE_STATE:
+            running, last = REMOTE_STATE(x["sid"])
+            replies = [(now, last)] if last and running is False and x["status"] == "started" else []
+        else:
+            return changed
+        if running is None:
+            continue
+        body = {"id": x["id"], "status": x["status"]}
+        old_status = x["status"]
+        if running is False and x["status"] == "started":
+            x["status"], x["doneAt"] = "done", now
+        elif running and x["status"] == "done":        # 작업이 이어지면 다시 '일하는 중'
+            x["status"] = "started"
+        body["status"] = x["status"]
+        new = []
+        if share and replies:
+            room = REPLIES_PER_CMD - int(x.get("nReplies") or 0)
+            new = [(t, str(m)[:REPLY_MAX]) for t, m in replies[-3:]][:max(0, room)]
+            x["replyTs"] = max(t for t, _ in replies)
+        if new:
+            x["nReplies"] = int(x.get("nReplies") or 0) + len(new)
+            body["replies"] = [{"ts": t, "text": m} for t, m in new]
+            body["result"] = new[-1][1][:300]               # 예전 허브용
+        if new or x["status"] != old_status:
+            _call("POST", d["hub"] + "/api/remote/status", body, key=d["key"])
+            changed = True
+    return changed
+
+
+def remote_busy(d=None, now=None):
+    """3초마다 로컬로 확인할 원격 작업이 있는지"""
+    d = d if d is not None else load()
+    now = now or int(time.time() * 1000)
+    share = (d.get("remote") or {}).get("sendResult", True) is not False
+    return any(_tracked(x, now, share) for x in _rlog().get("items", []))
+
+
+def sync_results():
+    """Pinger가 3초마다 불러요(허브 호출은 새 답·상태가 있을 때만)."""
+    if not _REMOTE_LOCK.acquire(blocking=False):
+        return False
+    try:
+        d = load()
+        if not d.get("key"):
+            return False
+        log = _rlog()
+        items = log.get("items") or []
+        if _sync_results(d, items, int(time.time() * 1000)):
+            _rlog_save(log)
+            return True
+        return False
+    finally:
+        _REMOTE_LOCK.release()
 
 
 def remote_stop(sid):
@@ -649,8 +719,32 @@ class Pinger:
     '시작/끝'은 30초마다 허브의 live 표시 하나로 확인해요."""
     FAST, NORMAL, SLOW, IDLE_AFTER, LIVE_EVERY = 3, 30, 120, 30 * 60, 30
 
+    CHAT = 10       # 채팅 창이 열려 있으면(수업 '끝' 상태라도) 10초마다
     def __init__(self):
         self.last_v, self.last_new, self.key, self.live, self.live_at = None, time.time(), None, False, 0
+        self.chat_until, self.sync_at = 0, 0
+
+    def chat_open(self):
+        """웹 화면의 채팅 창이 열려 있다고 알려줘요(15초 유지)."""
+        self.chat_until = time.time() + 15
+
+    def cap(self):
+        if self.live:
+            return self.FAST
+        if time.time() < self.chat_until:
+            return self.CHAT
+        return None
+
+    def sync_tick(self):
+        """원격 지시 작업이 돌고 있으면 3초마다 로컬에서만 확인 → 새 AI 답이 있을 때만 허브에 보내요."""
+        if time.time() - self.sync_at < self.FAST:
+            return
+        self.sync_at = time.time()
+        try:
+            if remote_busy():
+                sync_results()
+        except Exception:
+            pass
 
     def tick(self):
         d = load()
@@ -688,10 +782,15 @@ class Pinger:
                 wait = self.tick()
             except Exception:
                 wait = self.NORMAL
-            # 느린 동안에도 '시작'은 30초 안에 알아채요
-            end = time.time() + wait
-            while time.time() < end:
-                time.sleep(min(3, end - time.time()))
+            # 느린 동안에도 '시작'은 30초 안에, 채팅 창이 열리면 10초 안에 알아채요
+            start = time.time()
+            while True:
+                c = self.cap()
+                left = min(wait, c if c else wait) - (time.time() - start)
+                if left <= 0:
+                    break
+                time.sleep(min(1, left))
+                self.sync_tick()
                 if not self.live and time.time() - self.live_at >= self.LIVE_EVERY:
                     break
 

@@ -164,6 +164,10 @@ header .sync{margin-left:auto;font-size:12px;color:var(--sub)}
 .bb2.ai{align-self:flex-start;background:rgba(94,224,143,.12);border:1px solid rgba(94,224,143,.45)}
 .bb2 .mt{display:block;font-size:10.5px;opacity:.65;margin-top:3px;text-align:right}.bb2 .who{display:block;font-size:11px;font-weight:800;opacity:.8;margin-bottom:2px}
 .bb2 a{color:inherit;text-decoration:underline}
+.bb2.typing{opacity:.9}.bb2 .dots{display:inline-flex;gap:3px;margin-left:6px;vertical-align:middle}.bb2 .dots i{width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.35;animation:tpd 1.2s infinite}
+.bb2 .dots i:nth-child(2){animation-delay:.2s}.bb2 .dots i:nth-child(3){animation-delay:.4s}@keyframes tpd{0%,60%,100%{opacity:.25;transform:translateY(0)}30%{opacity:.9;transform:translateY(-3px)}}
+@media (prefers-reduced-motion:reduce){.bb2 .dots i{animation:none;opacity:.6}}
+.bb2.pend{opacity:.7}
 .bb2 .mn{position:absolute;top:2px;right:-26px;border:0;background:transparent;color:var(--sub);cursor:pointer;font:800 14px P,sans-serif}
 .lbl{display:inline-block;font-size:10.5px;font-weight:800;padding:1px 6px;border-radius:5px;background:rgba(127,127,127,.2);margin-right:4px}
 .ci{border-top:1px solid var(--line);padding:10px 12px;display:flex;flex-direction:column;gap:6px}
@@ -626,7 +630,7 @@ async function openRmt(){const j=await rmtLoad()||{};const r=j.remote||{};const 
    <label class="f">허용할 방 (1~2개만, 수업용 방 권장)</label><div class="opts">${ps.map(p=>`<label><input type="checkbox" class="raR" value="${esc(p.id)}" ${rs.includes(p.id)?'checked':''}>${esc(p.name)}</label>`).join('')}</div>
    <label class="f">허용 시간</label><div class="opts"><label><input type="radio" name="raD" value="1h" ${r.duration==='1h'?'checked':''}>1시간</label><label><input type="radio" name="raD" value="class" ${!r.duration||r.duration==='class'?'checked':''}>오늘 수업 끝까지(최대 6시간)</label><label><input type="radio" name="raD" value="manual" ${r.duration==='manual'?'checked':''}>직접 끌 때까지</label></div>
    <label class="f">시간당 최대 지시 수 <input type="number" id="raN" min="1" max="20" value="${r.perHour||5}"></label>
-   <label class="f" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="raS" ${r.sendResult?'checked':''}> 결과 요약 보내기 (끝나면 마지막 답 300자를 보낸 사람에게)</label>
+   <label class="f" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="raS" ${r.active&&r.sendResult===false?'':'checked'}> 결과 보내기 (기본 켬)</label><div class="note" style="color:var(--sub);font-size:12px;margin:-4px 0 8px">켜 두면 지시로 일한 AI의 답 글(1개당 1500자까지, 비밀번호·키 같은 값은 가림)이 보낸 사람 채팅에 말풍선으로 가요. 작업 파일·도구 기록은 안 가요.</div>
    <div class="warn">⚠️ 지시로 시작한 작업은 <b>내 Aside 계정의 사용량</b>에서 차감돼요. 허락한 방 안에서 내 Aside 기본 권한으로 일하니, 수업용 방만 고르세요. 언제든 왼쪽 빨간 버튼으로 바로 끌 수 있어요.</div>
    <div class="bt"><button class="main" id="raGo">${r.active?'바꾸기':'동의하고 켜기'}</button>${r.active?'<button id="raOff" style="background:#ff5a5a;color:#fff">바로 끄기</button>':''}</div>`;
   b.querySelectorAll('.raR').forEach(el=>el.onchange=()=>{const c=[...b.querySelectorAll('.raR:checked')];if(c.length>2){el.checked=false;alert('방은 2개까지만 고를 수 있어요')}});
@@ -643,12 +647,18 @@ document.getElementById('rmtBtn').onclick=openRmt;
 setInterval(rmtTick,3000);setTimeout(rmtTick,1500);
 
 /* ---- 채팅 (텔레그램처럼): 강사·대표님 1:1, '모두' 단체방, 내 AI 팀장 ---- */
-let CH={inbox:{messages:[]},peers:[],cur:null,mode:'person',aiRoom:null,rsent:[],hist:null,localRead:new Set()};
+let CH={inbox:{messages:[]},peers:[],cur:null,mode:'person',aiRoom:null,rsent:[],hist:null,localRead:new Set(),wait:{},aiRun:false,busy:false,rwait:0};
+/* 내 AI 팀장: 방마다 이어서 쓰는 채팅(세션) 하나. ''이면 다음에 보낼 때 새 대화 */
+let AISID={};try{AISID=JSON.parse(localStorage.getItem('cbAiSid')||'{}')||{}}catch(e){}
+const aiSave=()=>{try{localStorage.setItem('cbAiSid',JSON.stringify(AISID))}catch(e){}};
+function aiSid(room){if(Object.prototype.hasOwnProperty.call(AISID,room))return AISID[room]||null;const r=D.rooms.find(x=>x.id===room);const lead=r&&r.agents.find(a=>a.lead);return lead?lead.id:null}
+function aiName(room,sid){const r=D.rooms.find(x=>x.id===room);const a=r&&r.agents.find(x=>x.id===sid);return (a&&a.name)||'팀장'}
+const TYPING=(who)=>`<div class="bb2 ai typing"><span class="who"><span class="lbl">AI</span>${esc(who||'')}</span>AI가 일하는 중<span class="dots"><i></i><i></i><i></i></span></div>`;
 const hm2=ts=>new Date(ts).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'});
 const convOf=m=>m.to==='all'?'all':(m.mine?m.to:m.from);
 function convName(id){if(id==='ai')return '내 AI 팀장';if(id==='all')return '모두 (단체방)';if(id==='teacher')return '강사';const p=CH.peers.find(x=>x.id===id);if(p)return p.name;const m=CH.inbox.messages.find(x=>x.from===id);return m?m.fromName:'대표님'}
 const unreadOf=id=>CH.inbox.messages.filter(m=>!m.mine&&!m.status&&!CH.localRead.has(m.id)&&convOf(m)===id);
-async function chatPull(){if(DEMO)return;try{CH.inbox=await (await fetch('api/classboard/inbox',{cache:'no-store'})).json();if(!CH.inbox.messages)CH.inbox.messages=[]}catch(e){}
+async function chatPull(){if(DEMO)return;try{CH.inbox=await (await fetch('api/classboard/inbox'+(document.getElementById('ch2').classList.contains('on')?'?open=1':''),{cache:'no-store'})).json();if(!CH.inbox.messages)CH.inbox.messages=[]}catch(e){}
   const n=CH.inbox.messages.filter(m=>!m.mine&&!m.status&&!CH.localRead.has(m.id)).length;const u=document.getElementById('chatUnread');u.style.display=n?'inline-block':'none';u.textContent=n;
   if(document.getElementById('ch2').classList.contains('on')){chatList();if(CH.cur&&CH.cur!=='ai'&&CH.mode==='person')chatBody()}}
 async function chatPeers(){try{const j=await (await fetch('api/classboard/peers',{cache:'no-store'})).json();CH.peers=(j.members||[]).filter(m=>!m.me)}catch(e){}}
@@ -660,22 +670,42 @@ function chatList(){const ids=['ai','teacher','all',...CH.peers.map(p=>p.id)];CH
 async function chatOpen(id){CH.cur=id;CH.mode='person';document.getElementById('ch2').classList.add('conv');chatList();chatTop();chatTabs();await chatBody(true);
   const un=unreadOf(id).map(m=>m.id);if(un.length){un.forEach(x=>CH.localRead.add(x));cbMsgAct({action:'msgstatus',ids:un,status:'read'});chatPull()}}
 function chatTop(){const id=CH.cur;const p=CH.peers.find(x=>x.id===id);let extra='';
-  if(id==='ai'){const rs=D.rooms;CH.aiRoom=CH.aiRoom&&rs.find(r=>r.id===CH.aiRoom)?CH.aiRoom:(curRoom()||rs[0]||{}).id;extra=`<select id="cAiRoom">${rs.map(r=>`<option value="${esc(r.id)}" ${r.id===CH.aiRoom?'selected':''}>${esc(r.name)}</option>`).join('')}</select>`}
+  if(id==='ai'){const rs=D.rooms;CH.aiRoom=CH.aiRoom&&rs.find(r=>r.id===CH.aiRoom)?CH.aiRoom:(curRoom()||rs[0]||{}).id;extra=`<select id="cAiRoom">${rs.map(r=>`<option value="${esc(r.id)}" ${r.id===CH.aiRoom?'selected':''}>${esc(r.name)}</option>`).join('')}</select><button id="cAiNew" title="다음에 보내는 말부터 새 채팅(새 팀장)으로 시작해요" style="border:1px solid var(--line);background:transparent;color:inherit;border-radius:8px;padding:3px 8px;font:600 12px P,sans-serif;cursor:pointer">새 대화</button>`}
   if(p&&p.remote&&CH.mode==='ai'){extra=`<select id="cRmRoom">${p.remote.rooms.map(r=>`<option value="${esc(r.t)}">${esc(r.name)}</option>`).join('')}</select>`}
   document.getElementById('cTop').innerHTML=`<button class="back" id="cBack">←</button><b>${esc(convName(id))}</b><small>${id==='all'?'수업 모두에게':id==='ai'?'내 오피스에서만 (허브로 안 가요)':p&&p.remote?'AI 원격 지시 동의함':''}</small>${extra}<span class="x"></span>`;
   const b=document.getElementById('cBack');if(b)b.onclick=()=>document.getElementById('ch2').classList.remove('conv');
-  const ar=document.getElementById('cAiRoom');if(ar)ar.onchange=()=>{CH.aiRoom=ar.value;chatBody(true)}}
+  const ar=document.getElementById('cAiRoom');if(ar)ar.onchange=()=>{CH.aiRoom=ar.value;chatBody(true)}
+  const an=document.getElementById('cAiNew');if(an)an.onclick=()=>{AISID[CH.aiRoom]='';aiSave();delete CH.wait[CH.aiRoom];chatBody(true);document.getElementById('cHint').textContent='다음에 보내는 말부터 새 대화(새 팀장)로 시작해요.'}}
 function chatTabs(){const p=CH.peers.find(x=>x.id===CH.cur);const t=document.getElementById('cTabs');
   if(p&&p.remote){t.innerHTML=`<button data-m="person" class="${CH.mode==='person'?'on':''}">사람에게</button><button data-m="ai" class="${CH.mode==='ai'?'on':''}">AI에게</button>`;t.querySelectorAll('button').forEach(b=>b.onclick=()=>{CH.mode=b.dataset.m;chatTabs();chatTop();chatBody(true)})}else t.innerHTML='';
   document.getElementById('cHint').textContent=CH.cur==='ai'?'고른 방의 팀장에게 보내요(팀장이 없으면 새 채팅). 지시 보내기와 같아요.':CH.mode==='ai'?'이 대표님이 동의한 방에서 대표님 AI가 일을 시작해요. 사용량은 대표님 계정에서 차감돼요.':'1분 5개·2000자. https 링크만 눌러져요.'}
 const RS2={delivered:'전달됨',started:'실행 시작',rejected:'거절됨',done:'끝남'};
-async function chatBody(scroll){const bl=document.getElementById('cBl');const id=CH.cur;let html='';
-  if(id==='ai'){const r=D.rooms.find(x=>x.id===CH.aiRoom);const lead=r&&r.agents.find(a=>a.lead);
-    if(!lead)html='<div class="bb2 sys">아직 이 방에 팀장 채팅이 없어요. 보내면 새 채팅(새 팀장)이 생겨요.</div>';
-    else{try{const j=await (await fetch('api/history?id='+encodeURIComponent(lead.id)+'&limit=40',{cache:'no-store'})).json();
-      html=(j.items||[]).map(x=>x.who==='boss'?`<div class="bb2 out">${linkify(x.text)}<span class="mt">${hm2(x.ts)}</span></div>`:`<div class="bb2 ai"><span class="who"><span class="lbl">AI</span>${esc(lead.name)}</span>${linkify(x.text.slice(0,1500))}<span class="mt">${hm2(x.ts)}</span></div>`).join('')}catch(e){html='<div class="bb2 sys">대화를 불러오지 못했어요</div>'}}}
+async function chatBody(scroll){if(CH.busy){CH.again=CH.again||!!scroll||1;return}CH.busy=true;try{await chatBody0(scroll)}finally{CH.busy=false;if(CH.again){const sc=CH.again===true;CH.again=0;chatBody(sc)}}}
+async function chatBody0(scroll){const bl=document.getElementById('cBl');const id=CH.cur;let html='';
+  if(id==='ai'){const room=CH.aiRoom;const sid=aiSid(room);const w=CH.wait[room];let items=[],status='idle';CH.aiRun=false;
+    if(sid){try{const res=await fetch('api/history?id='+encodeURIComponent(sid)+'&limit=40',{cache:'no-store'});
+        if(res.status===404){if(AISID[room]===sid){delete AISID[room];aiSave()}}else{const j=await res.json();items=j.items||[];status=j.status||'idle'}}catch(e){html='<div class="bb2 sys">대화를 불러오지 못했어요</div>'}}
+    if(CH.cur!=='ai'||CH.aiRoom!==room)return;
+    const nm=aiName(room,sid);
+    if(!sid&&!w&&!html)html=AISID[room]===''?'<div class="bb2 sys">새 대화예요. 보내면 새 채팅(새 팀장)이 생겨요.</div>':'<div class="bb2 sys">아직 이 방에 팀장 채팅이 없어요. 보내면 새 채팅(새 팀장)이 생겨요.</div>';
+    html+=items.map(x=>x.who==='boss'?`<div class="bb2 out">${linkify(x.text)}<span class="mt">${hm2(x.ts)}</span></div>`:`<div class="bb2 ai"><span class="who"><span class="lbl">AI</span>${esc(nm)}</span>${linkify(x.text.slice(0,1500))}<span class="mt">${hm2(x.ts)}</span></div>`).join('');
+    if(w){const mine=items.some(x=>x.who==='boss'&&x.ts>=w.at-5000);const replied=items.some(x=>x.who!=='boss'&&x.ts>w.at);
+      if(!mine)html+=`<div class="bb2 out pend">${linkify(w.text)}<span class="mt">${w.sent?'전달됨':'보내는 중'} · ${hm2(w.at)}</span></div>`;
+      const stopped=['errored','aborted','interrupted'].includes(status);
+      const done=w.sent&&status!=='running'&&((mine&&(replied||stopped||Date.now()-w.at>90000))||Date.now()-w.at>300000);
+      if(done){delete CH.wait[room];if(stopped&&!replied)html+='<div class="bb2 sys">AI가 답하지 못하고 멈췄어요. 다시 보내 보세요.</div>';else if(!replied)html+='<div class="bb2 sys">아직 답 글이 없어요. AI가 할 일을 끝냈는지 오피스에서 확인해 보세요.</div>'}
+      else{html+=TYPING(nm);CH.aiRun=true}}
+    else if(status==='running'){html+=TYPING(nm);CH.aiRun=true}}
   else if(CH.mode==='ai'){try{const j=await (await fetch('api/classboard/rsent',{cache:'no-store'})).json();CH.rsent=(j.commands||[]).filter(c=>c.to===id).sort((a,b)=>a.ts-b.ts)}catch(e){}
-    html=CH.rsent.map(c=>`<div class="bb2 out"><span class="who"><span class="lbl">AI에게</span>${esc(c.roomName)}</span>${linkify(c.text)}<span class="mt">${hm2(c.ts)}</span></div><div class="bb2 sys"><span class="lbl">AI</span>${RS2[c.status]||c.status}${c.reason?' · '+esc(c.reason):''}</div>${c.result?`<div class="bb2 ai"><span class="who"><span class="lbl">AI</span>결과 요약</span>${esc(c.result)}</div>`:''}`).join('')||'<div class="bb2 sys">아직 AI에게 보낸 지시가 없어요</div>'}
+    if(CH.cur!==id||CH.mode!=='ai')return;const now=Date.now();let anyRun=false;
+    html=CH.rsent.map(c=>{let h=`<div class="bb2 out"><span class="who"><span class="lbl">AI에게</span>${esc(c.roomName)}</span>${linkify(c.text)}<span class="mt">${hm2(c.ts)}</span></div>`;
+      const reps=(c.replies&&c.replies.length)?c.replies:(c.result?[{ts:c.ts,text:c.result}]:[]);
+      h+=reps.map(r=>`<div class="bb2 ai"><span class="who"><span class="lbl">AI</span>${esc(c.roomName)} AI</span>${linkify(r.text)}<span class="mt">${r.ts?hm2(r.ts):''}</span></div>`).join('');
+      if(c.status==='rejected')h+=`<div class="bb2 sys"><span class="lbl">AI</span>실행 안 함${c.reason?' · '+esc(c.reason):''}</div>`;
+      else if((c.status==='delivered'&&now-c.ts<10*60000)||(c.status==='started'&&now-c.ts<6*3600000)){h+=TYPING(c.status==='delivered'?'받는 중':c.roomName+' AI');anyRun=true}
+      else if(c.status==='delivered')h+='<div class="bb2 sys">상대 컴퓨터가 10분 안에 받지 않아 만료됐어요</div>';
+      else if(c.status==='done'&&!reps.length)h+='<div class="bb2 sys"><span class="lbl">AI</span>끝났어요 (상대가 결과 보내기를 꺼 두었어요)</div>';
+      return h}).join('')||'<div class="bb2 sys">아직 AI에게 보낸 지시가 없어요</div>';CH.rwait=anyRun}
   else{const ms=CH.inbox.messages.filter(m=>convOf(m)===id).sort((a,b)=>a.ts-b.ts);
     html=ms.map(m=>m.mine?`<div class="bb2 out">${linkify(m.text)}<span class="mt">${m.to!=='all'&&m.read?'읽음 · ':''}${hm2(m.ts)}</span></div>`:`<div class="bb2 in" data-id="${esc(m.id)}">${id==='all'||m.from==='teacher'?`<span class="who">${esc(m.fromName)}${m.from==='teacher'?' (강사)':''}</span>`:''}${linkify(m.text)}<span class="mt">${hm2(m.ts)}</span><button class="mn" data-id="${esc(m.id)}">…</button></div>`).join('')||'<div class="bb2 sys">첫 메시지를 보내 보세요</div>'}
   const atBottom=bl.scrollHeight-bl.scrollTop-bl.clientHeight<80;bl.innerHTML=html;if(scroll||atBottom)bl.scrollTop=bl.scrollHeight;
@@ -689,8 +719,14 @@ function bubbleMenu(x,y,m){if(!m)return;document.querySelectorAll('.pop').forEac
   setTimeout(()=>document.addEventListener('click',()=>p.remove(),{once:true}),0)}
 async function chatSend(){const inp=document.getElementById('cIn');const t=inp.value.trim();if(!t)return;const id=CH.cur;const hint=document.getElementById('cHint');
   if(t.length>2000){hint.textContent='2000자까지예요';return}
-  let j;if(id==='ai'){const r=D.rooms.find(x=>x.id===CH.aiRoom);const lead=r&&r.agents.find(a=>a.lead);
-    const res=await fetch('api/compose',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({room:CH.aiRoom,target:lead?lead.id:'new',mode:'auto',text:t})});j=await res.json().catch(()=>({}))}
+  let j;if(id==='ai'){const room=CH.aiRoom;const sid=aiSid(room);CH.wait[room]={at:Date.now(),text:t};inp.value='';hint.textContent='';chatBody(true);
+    const post=async extra=>{const res=await fetch('api/compose',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({room,target:sid||'new',mode:'auto',text:t,...extra})});return res.json().catch(()=>({}))};
+    j=await post({});if(j&&j.needConfirm&&confirm((j.message||'')+'\n\n'+((j.summary&&j.summary.how)||'')+' 보낼까요?'))j=await post({confirm:true});
+    if(j&&j.ok&&j.sessionId){AISID[room]=j.sessionId;aiSave();CH.wait[room]&&(CH.wait[room].sent=true);chatBody(true);return}
+    delete CH.wait[room];inp.value=t;
+    if(j&&j.ok){hint.textContent=j.message||'';chatBody(true);return}
+    if(sid&&j&&/찾지 못했어요/.test(j.message||'')){delete AISID[room];aiSave();hint.textContent='이전 대화를 찾지 못했어요. 다시 보내면 새 대화로 시작해요.'}else hint.textContent=(j&&j.message)||'보내지 못했어요';
+    chatBody(true);return}
   else if(CH.mode==='ai'){const sel=document.getElementById('cRmRoom');j=await cbMsgAct({action:'rcmd',to:id,room:sel?sel.value:'',text:t})}
   else j=await cbMsgAct({action:'message',to:id,text:t});
   if(j&&j.ok){inp.value='';hint.textContent='';await chatPull();setTimeout(()=>chatBody(true),300)}else hint.textContent=(j&&j.message)||'보내지 못했어요'}
@@ -699,6 +735,9 @@ document.getElementById('cIn').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e
 document.getElementById('chX').onclick=()=>document.getElementById('ch2').classList.remove('on','conv');
 async function openChat(id){document.getElementById('ch2').classList.add('on');await chatPeers();await chatPull();chatList();if(id)chatOpen(id)}
 document.getElementById('chatBtn').onclick=()=>openChat();
-setInterval(()=>{if(document.getElementById('ch2').classList.contains('on')&&(CH.cur==='ai'||CH.mode==='ai'))chatBody()},3000);
+/* 답을 기다리는 동안 2초(내 AI 팀장)·3초(다른 대표님 AI)마다, 조용하면 5초마다 다시 읽어요 */
+let CHT=0;setInterval(()=>{CHT++;if(!document.getElementById('ch2').classList.contains('on'))return;
+  if(CH.cur==='ai'){if((CH.wait[CH.aiRoom]||CH.aiRun)?CHT%2===0:CHT%5===0)chatBody()}
+  else if(CH.mode==='ai'&&CHT%3===0)chatBody()},1000);
 load();setInterval(load,5000);
 </script></body></html>

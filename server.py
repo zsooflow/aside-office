@@ -527,8 +527,13 @@ def session_history(sid, before=None, around=None, limit=50):
         return None
     lg = get_log(sid)
     if not lg:
-        return {"id": sid, "items": [], "more": False}
+        return {"id": sid, "items": [], "more": False, "status": r["status"]}
     is_root = not r["parent_id"]
+    res = _session_history(lg, sid, is_root, before, around, limit)
+    res["status"] = r["status"]          # running이면 채팅에 'AI가 일하는 중…'을 보여줘요
+    return res
+
+def _session_history(lg, sid, is_root, before, around, limit):
     limit = max(5, min(int(limit or 50), 200))
 
     def items_now():
@@ -741,6 +746,24 @@ def _remote_state(sid):
                 break
     return False, last
 
+def _remote_replies(sid, since_ts=0):
+    """원격 지시 작업의 (일하는 중?, since_ts 뒤 AI 답 [(ts, 글)]). 글은 사람이 읽을 말만, 비밀값은 가리고 1500자까지."""
+    db = open_db()
+    try:
+        r = session_row(db, sid)
+    finally:
+        db.close()
+    if not r:
+        return None, []
+    out = []
+    for m in tail_messages(sid, 0):
+        if m["role"] != "assistant" or (m.get("timestamp") or 0) <= since_ts:
+            continue
+        t = clean_full(m["content"][0]["text"] if m["content"] else "", 1500)
+        if t:
+            out.append((int(m.get("timestamp") or 0), t))
+    return r["status"] == "running", out
+
 def _remote_stop(sid):
     if not SID_RE.fullmatch(sid or ""):
         return False, "작업 id가 이상해요"
@@ -762,6 +785,7 @@ def _room_ok(pid):
     return (r[0] or pid) if r else None
 
 classboard.REMOTE_EXEC, classboard.REMOTE_STATE, classboard.REMOTE_STOP, classboard.ROOM_OK = _remote_exec, _remote_state, _remote_stop, _room_ok
+classboard.REMOTE_REPLIES = _remote_replies
 
 def send_to_session(sid, mode, text):
     """Aside CLI 공식 명령으로 지시 전달. queue=지금 단계 끝나면, steer=바로 끼어들기, resume=쉬는 작업 깨우기"""
@@ -982,6 +1006,8 @@ class Handler(SimpleHTTPRequestHandler):
             return json_reply(self, res, st)
         if u.path in ("/api/classboard/inbox", "/api/classboard/peers", "/api/classboard/peerlook"):
             if u.path == "/api/classboard/inbox":
+                if (parse_qs(u.query).get("open") or [""])[0] == "1":
+                    classboard.PINGER.chat_open()     # 채팅 창이 열린 동안: 수업 '시작'이면 3초, 아니면 10초마다 새 메시지 확인
                 return json_reply(self, classboard.read_inbox())
             if u.path == "/api/classboard/peers":
                 st, res = classboard.peers()

@@ -139,7 +139,13 @@ function tcTabs(){$('tcTabs').innerHTML=RCM?`<button data-m="person" class="${TC
   $('tcHint').textContent=TC.mode==='ai'?'대표님이 동의한 방에서 대표님 AI가 일을 시작해요(대표님 계정 사용량). 10분 안에 안 받으면 만료.':'1분 5개·2000자 · 대표님 화면에 채팅으로 떠요(자동 실행 없음)'}
 async function tcBody(scroll){if(!$('tc').classList.contains('on'))return;const bl=$('tcBl');let html='';
   try{if(TC.mode==='ai'){const j=await (await fetch('/api/admin/remote?id='+encodeURIComponent(ID),{headers:{Authorization:'Bearer '+KEY}})).json();
-      html=(j.commands||[]).slice().reverse().map(c=>`<div class="b2 out"><span class="lb">AI에게</span>${esc(c.roomName)}\n${linkify2(c.text)}<span class="mt">${hmx(c.ts)}</span></div><div class="b2 sys"><span class="lb">AI</span>${RSX[c.status]||c.status}${c.reason?' · '+esc(c.reason):''}</div>${c.result?`<div class="b2 ai"><span class="lb">AI</span>결과 요약\n${esc(c.result)}</div>`:''}`).join('')||'<div class="b2 sys">아직 AI에게 보낸 지시가 없어요</div>'}
+      const now=Date.now();html=(j.commands||[]).slice().reverse().map(c=>{const reps=(c.replies&&c.replies.length)?c.replies:(c.result?[{ts:0,text:c.result}]:[]);
+        let h=`<div class="b2 out"><span class="lb">AI에게</span>${esc(c.roomName)}\n${linkify2(c.text)}<span class="mt">${hmx(c.ts)}</span></div>`+reps.map(r=>`<div class="b2 ai"><span class="lb">AI</span>${esc(c.roomName)} AI\n${linkify2(r.text)}${r.ts?`<span class="mt">${hmx(r.ts)}</span>`:''}</div>`).join('');
+        if(c.status==='rejected')h+=`<div class="b2 sys"><span class="lb">AI</span>실행 안 함${c.reason?' · '+esc(c.reason):''}</div>`;
+        else if((c.status==='delivered'&&now-c.ts<600000)||(c.status==='started'&&now-c.ts<21600000))h+='<div class="b2 ai" style="opacity:.85">AI가 일하는 중 …</div>';
+        else if(c.status==='delivered')h+='<div class="b2 sys">10분 안에 받지 않아 만료됐어요</div>';
+        else if(c.status==='done'&&!reps.length)h+='<div class="b2 sys"><span class="lb">AI</span>끝났어요 (결과 보내기 꺼짐)</div>';
+        return h}).join('')||'<div class="b2 sys">아직 AI에게 보낸 지시가 없어요</div>'}
     else{const j=await (await fetch('/api/admin/chat?code='+encodeURIComponent(CODE)+'&id='+encodeURIComponent(ID),{headers:{Authorization:'Bearer '+KEY}})).json();
       html=(j.messages||[]).map(m=>m.mine?`<div class="b2 out">${m.to==='all'?'<span class="lb">모두에게</span>':''}${linkify2(m.text)}<span class="mt">${m.read?'읽음 · ':''}${hmx(m.ts)}</span></div>`:`<div class="b2 in">${linkify2(m.text)}<span class="mt">${hmx(m.ts)}</span></div>`).join('')||'<div class="b2 sys">첫 메시지를 보내 보세요</div>'}}catch(e){html='<div class="b2 sys">불러오지 못했어요</div>'}
   const atB=bl.scrollHeight-bl.scrollTop-bl.clientHeight<80;bl.innerHTML=html;if(scroll||atB)bl.scrollTop=bl.scrollHeight}

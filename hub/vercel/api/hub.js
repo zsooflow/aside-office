@@ -151,7 +151,7 @@ async function cmdList(key) {
   const [ids] = await redis(["LRANGE", key, 0, 29]);
   if (!ids.length) return [];
   const [vals] = await redis(["MGET", ...ids.map(x => "cmd:" + x)]);
-  return vals.map(parse).filter(Boolean).map(c => ({ id: c.id, to: c.to, from: c.from, fromName: c.fromName, roomName: c.roomName, text: c.text, ts: c.ts, status: c.status, reason: c.reason || "", result: c.result || "" }));
+  return vals.map(parse).filter(Boolean).map(c => ({ id: c.id, to: c.to, from: c.from, fromName: c.fromName, roomName: c.roomName, text: c.text, ts: c.ts, status: c.status, reason: c.reason || "", result: c.result || "", replies: c.replies || [] }));
 }
 
 async function redis(...cmds) {
@@ -367,7 +367,14 @@ export default async function handler(req, res) {
         const c = parse(cv);
         if (!c || c.to !== me.id) return send(res, 404, { error: "없는 지시예요" });
         if (!["started", "rejected", "done"].includes(body.status)) return send(res, 400, { error: "형식이 이상해요" });
-        c.status = body.status; c.reason = s(body.reason, 80); if (body.result) c.result = s(body.result, 300);
+        c.status = body.status; if (body.reason !== undefined) c.reason = s(body.reason, 80);
+        if (body.result) c.result = s(body.result, 1500);
+        if (Array.isArray(body.replies)) {   // AI 답(대표님 오피스가 비밀값을 가린 뒤, 1500자까지). 지시 하나에 20개까지
+          const have = new Set((c.replies || []).map(x => x.ts));
+          const add = body.replies.slice(0, 3).map(x => ({ ts: i(x && x.ts, 0, 1e14), text: String((x && x.text) ?? "").replace(/\r/g, "").trim().slice(0, 1500) })).filter(x => x.text && !have.has(x.ts));
+          c.replies = [...(c.replies || []), ...add].slice(-20);
+          if (add.length) c.result = add[add.length - 1].text;
+        }
         await redis(["SET", "cmd:" + c.id, JSON.stringify(c), "EX", 86400]);
         return send(res, 200, { ok: true });
       }

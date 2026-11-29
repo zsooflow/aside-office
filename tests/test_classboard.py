@@ -97,6 +97,33 @@ ok("원격: 허용한 참여자는 실행", classboard.check_command(dd, {**good
 ok("원격: 시간당 횟수 넘으면 실행 안 함", not classboard.check_command(dd, good, [{"status": "started", "at": now}, {"status": "done", "at": now}], now)[0])
 ok("원격: 10분 지난 지시 실행 안 함", not classboard.check_command(dd, {**good, "ts": now - 11 * 60_000, "exp": now - 60_000}, [], now)[0])
 ok("원격: 2000자 넘으면 실행 안 함", not classboard.check_command(dd, {**good, "text": "가" * 2001}, [], now)[0])
+# 원격 지시 결과: AI 답(1500자까지)을 보낸 사람에게, 새 답·상태가 바뀔 때만 허브에 보냄
+sent_calls = []
+real_call = classboard._call
+classboard._call = lambda m, u, body=None, key=None, timeout=12: (sent_calls.append((u, body)) or (200, {}))
+fake = {"running": True, "replies": [(now + 10, "확인할게요")]}
+classboard.REMOTE_REPLIES = lambda sid, since: (fake["running"], [r for r in fake["replies"] if r[0] > since])
+dh = {"key": "k" * 20, "hub": "http://h", "remote": {"on": True, "sendResult": True}}
+items = [{"id": "c1", "sid": "SID123456", "status": "started", "at": now}]
+classboard._sync_results(dh, items, now)
+ok("원격 결과: 일하는 중 새 답 보냄", len(sent_calls) == 1 and sent_calls[0][1]["replies"][0]["text"] == "확인할게요" and sent_calls[0][1]["status"] == "started")
+classboard._sync_results(dh, items, now)
+ok("원격 결과: 새 답 없으면 허브 안 부름", len(sent_calls) == 1)
+fake["running"] = False; fake["replies"].append((now + 20, "가" * 2000))
+classboard._sync_results(dh, items, now)
+ok("원격 결과: 끝나면 마지막 답 1500자로 + 끝남", len(sent_calls) == 2 and sent_calls[1][1]["status"] == "done" and len(sent_calls[1][1]["replies"][-1]["text"]) == 1500 and items[0]["status"] == "done")
+fake["running"] = True; fake["replies"].append((now + 30, "이어서 답"))
+classboard._sync_results(dh, items, now + 60_000)
+ok("원격 결과: 이어지면 다시 일하는 중 + 다음 답", len(sent_calls) == 3 and sent_calls[2][1]["status"] == "started" and sent_calls[2][1]["replies"][0]["text"] == "이어서 답")
+sent_calls.clear(); items2 = [{"id": "c2", "sid": "SID999999", "status": "started", "at": now}]
+classboard._sync_results({**dh, "remote": {"on": True, "sendResult": False}}, items2, now)
+ok("원격 결과: 결과 보내기 끄면 답은 안 보냄", not sent_calls)
+fake["running"] = False
+classboard._sync_results({**dh, "remote": {"on": True, "sendResult": False}}, items2, now)
+ok("원격 결과: 꺼도 끝남 상태는 보냄(답 없이)", len(sent_calls) == 1 and "replies" not in sent_calls[0][1] and sent_calls[0][1]["status"] == "done")
+ok("원격 결과: 꺼져 있으면 끝난 뒤 더 안 봄", not classboard._tracked(items2[0], now, False))
+ok("동의 기본값: 결과 보내기 켬", (lambda c: c.get("sendResult", True) is not False)({}))
+classboard._call = real_call
 srv.shutdown()
 
 bad = [n for n, c in checks if not c]
