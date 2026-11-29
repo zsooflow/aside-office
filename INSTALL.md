@@ -6,6 +6,25 @@
 github.com/zsooflow/aside-office 를 내 컴퓨터에 설치해줘
 ```
 
+이미 예전 버전(처음 공개 버전 포함)을 쓰고 있으면 이 한 줄이면 돼요.
+
+```
+github.com/zsooflow/aside-office 를 최신 버전으로 업데이트해줘
+```
+
+---
+
+## AI에게: 예전 버전에서 업데이트할 때 (먼저 읽기)
+
+예전 버전은 `python3 server.py`로 직접 켜서 쓰던 방식이라 자동 실행·접속 코드 파일이 없을 수 있어요. 아래 순서로 바꾸고, 그다음 아래 "설치" 2~5단계를 그대로 진행합니다.
+
+1. **예전 폴더 찾기**: `server.py`와 `web/index.html`이 있고 README 첫 줄에 Aside Office(또는 Aside 사무실·AI 작업실)가 있는 폴더. Mac은 `~` 아래, Windows는 `C:\` 와 `%USERPROFILE%` 아래에서 찾습니다. 못 찾으면 새로 설치(1단계)합니다.
+2. **켜져 있는 예전 서버 끄기**: 그 폴더 `config.json`의 `port`(없으면 8686)를 쓰는 프로세스를 끕니다. Mac `lsof -ti tcp:<port> -sTCP:LISTEN | xargs kill`, Windows `Get-NetTCPConnection -LocalPort <port> -State Listen | % { Stop-Process -Id $_.OwningProcess }`. 다른 포트(aside-relay 8799 등)는 건드리지 않습니다.
+3. **내 설정 지키기**: `config.json`, `teams.json`, `web/themes/` 안에 직접 넣은 테마, `web/avatars/` 안에 직접 넣은 그림을 `<폴더>-backup-날짜`로 복사해 둡니다.
+4. **최신으로 바꾸기**: 폴더에 `.git`이 있으면 `git -C <폴더> pull`. 충돌하면 내 설정 파일은 백업본을 우선합니다. `.git`이 없으면(ZIP으로 받은 경우) 새 ZIP을 받아 폴더 내용을 바꾸고, 3번 백업의 설정 파일·테마·그림만 다시 넣습니다.
+5. `config.json`에 `"port"`가 8686이 아니고 그 포트를 다른 프로그램이 쓰지 않으면 그대로 둬도 됩니다. 예전 `access_key`는 더 이상 안 씁니다(새 접속 코드는 2단계에서 만듭니다).
+6. 이제 아래 **2단계**부터 끝까지 진행합니다(자동 실행 등록까지). 마지막에 `http://localhost:8686`에서 방이 보이고, 왼쪽에 '지시 보내기'와 '수업 보드 공유'가 있으면 끝입니다.
+
 ---
 
 ## AI에게: 이 순서대로 끝까지 진행하세요

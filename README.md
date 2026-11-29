@@ -3,6 +3,11 @@
 > **설치는 Aside에게 이 한 줄이면 돼요**
 > ```
 > github.com/zsooflow/aside-office 를 내 컴퓨터에 설치해줘
+```
+
+이미 쓰고 있다면:
+```
+github.com/zsooflow/aside-office 를 최신 버전으로 업데이트해줘
 > ```
 > AI가 [INSTALL.md](INSTALL.md) 순서대로 받기 → 설정 → 자동 실행 → 폰 주소(Tailscale) → 접속 코드까지 해 줘요.
 > 대표님이 직접 하실 일: (Mac) 터미널에 한 줄 붙여넣기가 나오면 붙여넣기, 폰에서 접속 코드 붙여넣고 홈 화면에 추가.
