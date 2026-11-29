@@ -71,7 +71,7 @@
   },
   "members": {},
   "rooms": {
-    "rawcut": {
+    "브랜드A": {
       "theme": "editroom",
       "lead": {
         "name": "Rawcut 팀장"
@@ -100,7 +100,7 @@
         ]
       }
     },
-    "피콘": {
+    "브랜드B": {
       "theme": "cafe",
       "lead": {
         "name": "피콘 팀장"
