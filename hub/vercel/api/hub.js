@@ -81,6 +81,14 @@ function sanitizeLook(raw) {
 // ---- 서로 메시지 ----
 const MSG_MAX = 2000, MSG_PER_MIN = 5, MSG_PER_DAY = 100;
 const classView = summ => ({ v: 1, rooms: (summ.rooms || []).filter(r => r.vis === "class"), ...(summ.site ? { site: summ.site } : {}) });
+// 받는 사람 '새 소식 번호'를 올려요. 오피스는 3초마다 이 번호 하나만 보고(명령 1개), 바뀌었을 때만 목록을 읽어요.
+async function bump(ids) {
+  if (!ids.length) return;
+  const [vals] = await redis(["MGET", ...ids.map(x => "mem:" + x)]);
+  const hs = vals.map(parse).filter(Boolean).map(m => m.keyHash);
+  if (hs.length) await redis(...hs.flatMap(h => [["INCR", "ver:" + h], ["EXPIRE", "ver:" + h, WEEK_S]]));
+}
+const PING_SEEN = new Map();   // 같은 키로 1초에 1번만 (함수 인스턴스 메모리)
 async function sendMessage(code, fromId, fromName, to, text) {
   text = String(text ?? "").replace(/\r/g, "").trim();
   if (!text) return [400, { error: "보낼 말이 비어 있어요" }];
@@ -97,6 +105,7 @@ async function sendMessage(code, fromId, fromName, to, text) {
   const cmds = [["SET", "msg:" + id, JSON.stringify(msg), "EX", WEEK_S], ["LPUSH", "sent:" + code, id], ["LTRIM", "sent:" + code, 0, 299], ["EXPIRE", "sent:" + code, WEEK_S]];
   for (const x of targets) cmds.push(["LPUSH", "inbox:" + x, id], ["LTRIM", "inbox:" + x, 0, 99], ["EXPIRE", "inbox:" + x, WEEK_S]);
   await redis(...cmds);
+  await bump(targets);
   return [200, { ok: true, id, delivered: targets.length }];
 }
 async function rateOk(id) {
@@ -132,7 +141,8 @@ async function sendCommand(code, to, fromId, fromName, sig, room, text) {
   const id = rand(12, "0123456789abcdef"), t = Date.now();
   const cmd = { id, code, to, from: fromId, fromName: s(fromName, 20) || "강사", sig, room: r.t, roomName: r.name, text, ts: t, exp: t + CMD_TTL_MS, status: "delivered" };
   await redis(["SET", "cmd:" + id, JSON.stringify(cmd), "EX", 86400], ["LPUSH", "rcmds:" + to, id], ["LTRIM", "rcmds:" + to, 0, 49], ["EXPIRE", "rcmds:" + to, 86400],
-              ["LPUSH", "rsent:" + fromId + ":" + code, id], ["LTRIM", "rsent:" + fromId + ":" + code, 0, 49], ["EXPIRE", "rsent:" + fromId + ":" + code, 86400]);
+              ["LPUSH", "rsent:" + fromId + ":" + code, id], ["LTRIM", "rsent:" + fromId + ":" + code, 0, 49], ["EXPIRE", "rsent:" + fromId + ":" + code, 86400],
+              ["INCR", "ver:" + m.keyHash], ["EXPIRE", "ver:" + m.keyHash, WEEK_S]);
   return [200, { ok: true, id }];
 }
 async function cmdList(key) {
@@ -278,6 +288,16 @@ export default async function handler(req, res) {
       await redis(["SET", "mem:" + id, JSON.stringify(m), "EX", WEEK_S], ["SET", "key:" + kh, id, "EX", WEEK_S],
                   ["SADD", "memset:" + code, id], ["EXPIREAT", "memset:" + code, Math.ceil(c.expires / 1000)]);
       return send(res, 200, { member: id, key, code });
+    }
+    if (path === "/api/ping" && method === "GET") {
+      if (!auth.startsWith("Bearer ")) return send(res, 401, { error: "쓰기 키가 필요해요" });
+      const kh = sha(auth.slice(7).trim());
+      const last = PING_SEEN.get(kh) || 0;
+      if (t - last < 900) return send(res, 429, { error: "1초에 1번까지예요" });
+      PING_SEEN.set(kh, t);
+      if (PING_SEEN.size > 5000) PING_SEEN.clear();
+      const [v] = await redis(["GET", "ver:" + kh]);
+      return send(res, 200, { v: parseInt(v || "0", 10) });
     }
     if (["/api/class/board", "/api/message", "/api/inbox", "/api/inbox/status", "/api/block", "/api/class/look",
          "/api/remote/consent", "/api/remote/command", "/api/remote/inbox", "/api/remote/status", "/api/remote/sent"].includes(path)) {

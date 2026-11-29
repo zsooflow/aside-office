@@ -489,7 +489,20 @@ def check_command(d, c, items, now):
     return True, "", pid
 
 
+_REMOTE_LOCK = threading.Lock()
+
+
 def poll_remote():
+    """두 곳(3초 확인, 30초 루프)에서 불러도 한 번에 하나만 돌아요 → 같은 지시를 두 번 실행하지 않아요."""
+    if not _REMOTE_LOCK.acquire(blocking=False):
+        return None
+    try:
+        return _poll_remote()
+    finally:
+        _REMOTE_LOCK.release()
+
+
+def _poll_remote():
     d = load()
     if not d.get("key"):
         return None
@@ -624,4 +637,48 @@ class Pusher:
         threading.Thread(target=self.run, daemon=True, name="classboard").start()
 
 
+class Pinger:
+    """수업 보드 참여 중이거나 원격 지시가 켜져 있으면 3초마다 허브의 '새 소식 번호' 하나만 봐요(Redis 명령 1개).
+    번호가 바뀌었을 때만 메시지함·원격 지시를 읽어요. 2시간 동안 새 것이 없으면 10초로 느리게, 새 것이 오면 다시 3초."""
+    FAST, SLOW, IDLE_AFTER = 3, 10, 2 * 3600
+
+    def __init__(self):
+        self.last_v, self.last_new, self.key = None, time.time(), None
+
+    def tick(self):
+        d = load()
+        r = d.get("remote") or {}
+        active = d.get("key") and d.get("enabled") and (d.get("receiveMsgs", True) is not False or r.get("on"))
+        if not active:
+            return self.SLOW
+        if d["key"] != self.key:
+            self.key, self.last_v, self.last_new = d["key"], None, time.time()
+        st, res = _call("GET", d["hub"] + "/api/ping", key=d["key"], timeout=8)
+        if st == 200:
+            v = res.get("v", 0)
+            if v != self.last_v:
+                self.last_v, self.last_new = v, time.time()
+                try:
+                    poll_inbox()
+                except Exception:
+                    pass
+                try:
+                    poll_remote()
+                except Exception:
+                    pass
+        return self.FAST if time.time() - self.last_new < self.IDLE_AFTER else self.SLOW
+
+    def run(self):
+        while True:
+            try:
+                wait = self.tick()
+            except Exception:
+                wait = self.SLOW
+            time.sleep(wait)
+
+    def start(self):
+        threading.Thread(target=self.run, daemon=True, name="classboard-ping").start()
+
+
 PUSHER = Pusher()
+PINGER = Pinger()

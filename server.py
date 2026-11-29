@@ -1131,6 +1131,7 @@ if __name__ == "__main__":
     srv = ThreadingHTTPServer((CFG["host"], CFG["port"]), Handler)
     if os.environ.get("OFFICE_CLASSBOARD", "1") != "0":
         classboard.PUSHER.start()
+        classboard.PINGER.start()
     print(f"Aside Office (나만의 작은 Aside 작업실): http://localhost:{CFG['port']}")
     if CFG["host"] in ("0.0.0.0", "::"):
         print(f"폰(같은 와이파이): http://{lan_ip()}:{CFG['port']}  (처음 열 때 접속 코드 입력)")

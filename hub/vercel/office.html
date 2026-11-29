@@ -117,6 +117,7 @@ $('rcBtn').onclick=()=>{$('rcRoom').innerHTML=(RCM.rooms||[]).map(r=>`<option va
 $('rcX').onclick=()=>$('rcdlg').style.display='none';
 $('rcGo').onclick=async()=>{const t=$('rcTx').value.trim();if(!t){$('rcRes').textContent='지시를 적어 주세요';return}
   const r=await fetch('/api/admin/remote',{method:'POST',headers:{Authorization:'Bearer '+KEY,'Content-Type':'application/json'},body:JSON.stringify({code:CODE,to:ID,room:$('rcRoom').value,text:t,fromName:localStorage.getItem('cbTeacher')||'강사'})});
-  const j=await r.json().catch(()=>({}));$('rcRes').textContent=r.ok?'보냈어요. 대표님 컴퓨터가 확인하는 중…':'보내지 못했어요: '+(j.error||r.status);if(r.ok){$('rcTx').value='';rcList();setTimeout(rcList,20000);setTimeout(rcList,45000)}};
+  const j=await r.json().catch(()=>({}));$('rcRes').textContent=r.ok?'보냈어요. 대표님 컴퓨터가 확인하는 중…':'보내지 못했어요: '+(j.error||r.status);if(r.ok){$('rcTx').value='';rcList()}};
+setInterval(()=>{if($('rcdlg').style.display==='flex')rcList()},3000);   // 대화상자가 열려 있을 때만 3초마다 상태 보기
 load();setInterval(load,5000);
 </script></body></html>

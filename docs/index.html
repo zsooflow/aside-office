@@ -567,7 +567,7 @@ document.getElementById('pGo').onclick=async()=>{const t=document.getElementById
   const j=await cbMsgAct({action:'message',to:document.getElementById('pTo').value,text:t});r.className='res '+(j.ok?'ok':'bad');r.textContent=j.message||'';if(j.ok)document.getElementById('pTx').value=''};
 document.getElementById('pX').onclick=()=>document.getElementById('peers').classList.remove('on');
 document.getElementById('peerBtn').onclick=()=>openPeers();
-setInterval(pollInbox,30000);setTimeout(pollInbox,2500);
+setInterval(pollInbox,3000);setTimeout(pollInbox,1500);
 
 /* ---- 원격 지시 (동의) ---- */
 let RMT=null;const RSEEN=new Set();
@@ -612,6 +612,6 @@ async function openRmt(){const j=await rmtLoad()||{};const r=j.remote||{};const 
   document.getElementById('rmt').classList.add('on')}
 document.getElementById('rmtX').onclick=()=>document.getElementById('rmt').classList.remove('on');
 document.getElementById('rmtBtn').onclick=openRmt;
-setInterval(rmtTick,15000);setTimeout(rmtTick,3000);
+setInterval(rmtTick,3000);setTimeout(rmtTick,1500);
 load();setInterval(load,5000);
 </script></body></html>
