@@ -48,13 +48,28 @@ def save(d: dict):
 def public(d: dict | None = None) -> dict:
     """화면에 보여줄 상태 (쓰기 키는 빼고)."""
     d = d if d is not None else load()
-    return {k: d.get(k) for k in ("enabled", "hub", "code", "name", "rooms", "showTitles", "lastSent", "lastError", "joinedAt")} | {
+    return {k: d.get(k) for k in ("enabled", "hub", "code", "name", "rooms", "showTitles", "site", "lastSent", "lastError", "joinedAt")} | {
         "joined": bool(d.get("key")), "defaultHub": DEFAULT_HUB}
 
 
 def valid_hub(url: str) -> bool:
     url = (url or "").strip().rstrip("/")
     return url.startswith("https://") or url.startswith("http://127.0.0.1") or url.startswith("http://localhost")
+
+
+import re as _re
+_SITE_RE = _re.compile(r"^https://[A-Za-z0-9.-]+(:\d+)?(/[^\s\"'<>\\]*)?$")
+
+
+def valid_site(url: str) -> bool:
+    """내 사이트 주소(선택): https만, 200자까지."""
+    return isinstance(url, str) and len(url) <= 200 and bool(_SITE_RE.match(url))
+
+
+def with_site(summ: dict, site) -> dict:
+    if site and valid_site(site):
+        summ = dict(summ, site=site)
+    return summ
 
 
 def _call(method, url, body=None, key=None, timeout=12):
@@ -103,8 +118,11 @@ def build_summary(state: dict, rooms: list, show_titles: bool, done_today, proje
     return {"v": 1, "rooms": out}
 
 
-def join(hub: str, code: str, name: str, rooms: list, show_titles: bool):
+def join(hub: str, code: str, name: str, rooms: list, show_titles: bool, site: str = ""):
     hub = (hub or DEFAULT_HUB).strip().rstrip("/")
+    site = (site or "").strip()
+    if site and not valid_site(site):
+        return 400, {"ok": False, "message": "내 사이트 주소는 https:// 로 시작하는 주소만 넣을 수 있어요"}
     if not valid_hub(hub):
         return 400, {"ok": False, "message": "허브 주소는 https:// 로 시작해야 해요"}
     if not (code or "").strip():
@@ -119,7 +137,7 @@ def join(hub: str, code: str, name: str, rooms: list, show_titles: bool):
         if st != 200 or not res.get("key"):
             return (st or 502), {"ok": False, "message": res.get("error") or "참여하지 못했어요"}
         d = {"enabled": True, "hub": hub, "code": res.get("code"), "name": name.strip()[:20], "rooms": list(rooms or [])[:8],
-             "showTitles": bool(show_titles), "member": res.get("member"), "key": res["key"], "joinedAt": int(time.time() * 1000),
+             "showTitles": bool(show_titles), "site": site, "member": res.get("member"), "key": res["key"], "joinedAt": int(time.time() * 1000),
              "lastSent": None, "lastError": None, "lastHash": None}
         save(d)
     PUSHER.kick()
@@ -135,6 +153,11 @@ def update(changes: dict):
             d["rooms"] = [str(x) for x in (changes.get("rooms") or [])][:8]
         if "showTitles" in changes:
             d["showTitles"] = bool(changes["showTitles"])
+        if "site" in changes:
+            site = (changes.get("site") or "").strip()
+            if site and not valid_site(site):
+                return 400, {"ok": False, "message": "내 사이트 주소는 https:// 로 시작하는 주소만 넣을 수 있어요"}
+            d["site"] = site
         if "enabled" in changes:
             d["enabled"] = bool(changes["enabled"])
         if (changes.get("name") or "").strip():
@@ -172,7 +195,7 @@ class Pusher:
         d = load()
         if not (d.get("key") and d.get("enabled") and self.get_summary):
             return None
-        summ = self.get_summary(d.get("rooms") or [], bool(d.get("showTitles")))
+        summ = with_site(self.get_summary(d.get("rooms") or [], bool(d.get("showTitles"))), d.get("site"))
         h = hashlib.sha256(json.dumps([summ, d.get("name")], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         now = int(time.time() * 1000)
         if not force and h == d.get("lastHash") and d.get("lastSent") and now - d["lastSent"] < HEARTBEAT * 1000:

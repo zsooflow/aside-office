@@ -918,7 +918,7 @@ class Handler(SimpleHTTPRequestHandler):
             rooms = q["rooms"][0].split(",") if q.get("rooms") else (d.get("rooms") or [])
             show = (q.get("titles") or [str(bool(d.get("showTitles"))).lower()])[0] == "true"
             try:
-                preview = cb_summary([r for r in rooms if r], show)
+                preview = classboard.with_site(cb_summary([r for r in rooms if r], show), (q.get("site") or [d.get("site") or ""])[0])
             except Exception as e:
                 preview = {"error": str(e)}
             return json_reply(self, {"status": classboard.public(d), "preview": preview, "local": self._is_local()})
@@ -983,9 +983,9 @@ class Handler(SimpleHTTPRequestHandler):
             act = b.get("action")
             rooms = [r for r in (b.get("rooms") or []) if isinstance(r, str) and room_allowed(r)]
             if act == "join":
-                st, res = classboard.join(b.get("hub"), b.get("code"), b.get("name"), rooms, b.get("showTitles"))
+                st, res = classboard.join(b.get("hub"), b.get("code"), b.get("name"), rooms, b.get("showTitles"), b.get("site") or "")
             elif act == "update":
-                ch = {k: b[k] for k in ("showTitles", "enabled", "name") if k in b}
+                ch = {k: b[k] for k in ("showTitles", "enabled", "name", "site") if k in b}
                 if "rooms" in b:
                     ch["rooms"] = rooms
                 st, res = classboard.update(ch)

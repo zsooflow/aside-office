@@ -74,6 +74,15 @@ ok("내용 그대로면 다시 안 보냄", classboard.PUSHER.push_once() == "sa
 st, r = classboard.leave()
 ok("오피스 나가기 → 허브 삭제", st == 200 and hub.db.execute("select count(*) from members").fetchone()[0] == 0 and not os.path.exists(classboard.STORE))
 ok("http 허브 주소는 거절(로컬 시험 주소 빼고)", not classboard.valid_hub("http://example.com") and classboard.valid_hub("https://x.vercel.app"))
+# 사이트 주소(선택): https만
+ok("사이트 주소 https만", classboard.valid_site("https://kim.github.io/shop/") and not classboard.valid_site("http://a.com") and not classboard.valid_site('https://a.com/"><script>'))
+ok("허브가 이상한 사이트 주소는 버림", "site" not in local_hub.sanitize_summary({"rooms": [], "site": "javascript:alert(1)"}) and local_hub.sanitize_summary({"rooms": [], "site": "https://a.vercel.app"})["site"] == "https://a.vercel.app")
+st, r = classboard.join(H, code, "사이트대표", [], False, "http://not-https.com"); ok("오피스: http 사이트 주소 거절 400", st == 400)
+st, r = classboard.join(H, code, "사이트대표", ["brand"], False, "https://kim.github.io/")
+classboard.PUSHER.push_once(force=True)
+st, b = call("GET", H + "/api/admin/board?code=" + code, key=ADMIN)
+ok("보드에 사이트 주소 보임", any(m["summary"].get("site") == "https://kim.github.io/" for m in b["members"]))
+classboard.leave()
 srv.shutdown()
 
 bad = [n for n, c in checks if not c]

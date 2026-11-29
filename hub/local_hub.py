@@ -66,7 +66,19 @@ def sanitize_summary(raw) -> dict:
                       "running": _i(r.get("running"), 0, 999), "done": _i(r.get("done"), 0, 999),
                       "idle": _i(r.get("idle"), 0, 999), "doneToday": _i(r.get("doneToday"), 0, 9999),
                       "teams": teams, "members": members})
-    return {"v": 1, "rooms": rooms}
+    out = {"v": 1, "rooms": rooms}
+    site = raw.get("site") if isinstance(raw, dict) else None
+    if isinstance(site, str) and valid_site(site.strip()):
+        out["site"] = site.strip()
+    return out
+
+
+SITE_RE = __import__("re").compile(r"^https://[A-Za-z0-9.-]+(:\d+)?(/[^\s\"'<>\\]*)?$")
+
+
+def valid_site(url: str) -> bool:
+    """대표님 사이트 주소: https만, 200자까지, 공백·따옴표·꺾쇠 없음."""
+    return isinstance(url, str) and len(url) <= 200 and bool(SITE_RE.match(url))
 
 
 def key_hash(k: str) -> str:
@@ -194,6 +206,12 @@ def make_handler(hub: Hub):
             u = urlparse(self.path)
             if method == "GET" and u.path in ("/", "/board", "/index.html"):
                 return self._send(200, html=open(board, "rb").read())
+            if method == "GET" and u.path in ("/office", "/office.html"):
+                return self._send(200, html=open(os.path.join(HERE, "office.html"), "rb").read())
+            if method == "GET" and u.path == "/office.png":
+                img = os.path.join(HERE, "..", "web", "themes", "pixel", "office.png")
+                self.send_response(200); self.send_header("Content-Type", "image/png"); self.end_headers()
+                self.wfile.write(open(img, "rb").read()); return
             n = int(self.headers.get("Content-Length") or 0)
             if n > MAX_BODY:
                 return self._send(413, {"error": "너무 커요"})

@@ -31,7 +31,10 @@ export function sanitizeSummary(raw) {
     rooms.push({ name: s(r.name, 40), staff: i(r.staff, 0, 999), running: i(r.running, 0, 999), done: i(r.done, 0, 999),
                  idle: i(r.idle, 0, 999), doneToday: i(r.doneToday, 0, 9999), teams, members });
   }
-  return { v: 1, rooms };
+  const out = { v: 1, rooms };
+  const site = raw && typeof raw.site === "string" ? raw.site.trim() : "";
+  if (site.length <= 200 && /^https:\/\/[A-Za-z0-9.-]+(:\d+)?(\/[^\s"'<>\\]*)?$/.test(site)) out.site = site;
+  return out;
 }
 
 async function redis(...cmds) {

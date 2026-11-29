@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>사무실 보기 · 수업 보드</title>
+<style>
+:root{--bg:#10142e;--panel:#171c3d;--line:rgba(255,255,255,.09);--ink:#f3eee4;--sub:#9aa0c2;--accent:#ffd66b;--run:#5ee08f;--done:#ffd66b;--idle:#59608a}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font:500 14px/1.45 "Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:12px;padding:14px 22px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header a.back{color:var(--sub);text-decoration:none;font-weight:700}header a.back:hover{color:var(--ink)}
+h1{font-size:21px;font-weight:800;letter-spacing:-.4px}h1 small{font-size:13px;color:var(--sub);font-weight:500;margin-left:8px}
+.site{margin-left:auto;font:700 13px inherit;font-family:inherit;padding:8px 14px;border-radius:10px;background:var(--accent);color:#1a1d33;text-decoration:none}
+.tabs{display:flex;gap:6px;padding:10px 22px 0;flex-wrap:wrap}
+.tab{padding:8px 12px;border-radius:10px;border:1px solid var(--line);cursor:pointer;font-weight:700;font-size:13px;color:#cfd3ea}
+.tab.on{background:rgba(255,255,255,.1);color:#fff}.tab span{color:var(--sub);font-weight:500;margin-left:4px}
+.mid{flex:1;min-height:0;display:grid;grid-template-columns:auto 1fr;gap:16px;padding:12px 22px 18px}
+.stage{position:relative;height:100%;max-height:calc(100vh - 150px);aspect-ratio:1054/1090;border-radius:16px;overflow:hidden;background:rgba(0,0,0,.25)}
+.stage img{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
+.plate{position:absolute;transform:translate(-50%,-100%);width:clamp(110px,14vh,160px);background:rgba(14,18,42,.92);border:1px solid rgba(255,255,255,.14);border-radius:9px;padding:6px 8px 7px;box-shadow:0 6px 16px rgba(0,0,0,.35)}
+.plate:after{content:"";position:absolute;left:50%;bottom:-6px;transform:translateX(-50%) rotate(45deg);width:9px;height:9px;background:inherit;border-right:1px solid rgba(255,255,255,.14);border-bottom:1px solid rgba(255,255,255,.14)}
+.plate .t{display:flex;align-items:center;gap:5px;font-weight:800;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--idle)}.run .dot,.dot.run{background:var(--run);box-shadow:0 0 8px var(--run);animation:p 1.2s infinite}.done .dot,.dot.done{background:var(--done)}
+@keyframes p{50%{opacity:.35}}
+.plate .r{font-size:10px;color:var(--sub);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.plate .w{margin-top:3px;font-size:11px;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.plate.run{border-color:rgba(94,224,143,.6)}
+.side{min-height:0;overflow:auto;display:flex;flex-direction:column;gap:8px}
+.stat{display:flex;gap:8px;flex-wrap:wrap}.stat div{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:12px;color:var(--sub)}.stat b{display:block;font-size:20px;color:var(--ink)}
+.tg{display:inline-block;font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:7px;background:rgba(255,255,255,.1);margin:0 4px 4px 0}.tg b{color:var(--run)}
+.ag{display:grid;grid-template-columns:30px 1fr auto;gap:9px;align-items:center;padding:8px 10px;border-radius:11px;background:var(--panel);border:1px solid var(--line)}
+.ag .av{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;font-weight:800;color:#141833;font-size:12px}
+.ag .nm{font-weight:700;font-size:13px}.ag .nm span{color:var(--sub);font-weight:500;font-size:11.5px;margin-left:4px}
+.ag .tm{font-size:11px;color:var(--sub);text-align:right;white-space:nowrap}.ag .tm b{display:block;color:var(--run)}
+.ag.idle{opacity:.55}
+.note{color:var(--sub);font-size:12px;margin-top:4px}
+.empty{color:var(--sub);padding:40px;text-align:center}
+@media (max-width:860px){.mid{grid-template-columns:1fr}.stage{width:100%;height:auto;max-height:none}.plate{width:96px;padding:4px 5px}.plate .r{display:none}}
+</style></head><body>
+<header><a class="back" id="back" href="/">← 수업 보드</a><h1 id="nm">불러오는 중<small id="sub"></small></h1><span id="siteBox"></span></header>
+<div class="tabs" id="tabs"></div>
+<div class="mid"><div class="stage" id="stage"><img src="office.png" alt="사무실"></div><div class="side" id="side"></div></div>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ago=ms=>{const m=Math.round(ms/60000);return m<1?'방금':m<60?m+'분 전':m<1440?Math.round(m/60)+'시간 전':Math.round(m/1440)+'일 전'};
+const SEATS=[[50,40],[19.5,47],[86,47.5],[22.5,61],[75,63.5],[55,77]];
+const PAL=['#ffd66b','#ff9a8c','#8fd0ff','#c2b3ff','#7fe0b0','#ffb86b','#f7a8d8','#a6e3ff'];
+const ST={run:'일하는 중',done:'끝남',idle:'쉬는 중'};
+const qs=new URLSearchParams(location.search),CODE=(qs.get('code')||localStorage.getItem('cbCode')||'').toUpperCase(),ID=qs.get('id')||'';
+const KEY=localStorage.getItem('cbKey')||'';let TAB=+(sessionStorage.getItem('ofTab:'+ID)||0);
+$('back').href='/?code='+encodeURIComponent(CODE);
+function teamColor(name,teams){const i=teams.indexOf(name);return name?PAL[1+(i<0?0:i)%(PAL.length-1)]:PAL[0]}
+function render(m,now){const rs=(m.summary&&m.summary.rooms)||[];const on=now-m.updated<300000;
+  $('nm').innerHTML=esc(m.name)+'의 사무실<small>'+(on?'마지막 전송 '+ago(now-m.updated):'연결 끊김 · '+ago(now-m.updated))+' · 요약만 보여요(대화 내용 없음)</small>';
+  document.title=m.name+'의 사무실 · 수업 보드';
+  const site=m.summary&&m.summary.site;$('siteBox').innerHTML=site?`<a class="site" href="${esc(site)}" target="_blank" rel="noopener noreferrer">사이트 열기 ↗</a>`:'';
+  if(!rs.length){$('tabs').innerHTML='';$('side').innerHTML='<div class="empty">아직 공유한 방이 없어요.</div>';document.querySelectorAll('.plate').forEach(e=>e.remove());return}
+  if(TAB>=rs.length)TAB=0;
+  $('tabs').innerHTML=rs.map((r,i)=>`<div class="tab ${i===TAB?'on':''}" data-i="${i}">${esc(r.name)}<span>${r.running?r.running+'명 일하는 중':'직원 '+r.staff+'명'}</span></div>`).join('');
+  document.querySelectorAll('.tab').forEach(el=>el.onclick=()=>{TAB=+el.dataset.i;sessionStorage.setItem('ofTab:'+ID,TAB);render(m,now)});
+  const r=rs[TAB];const teamNames=[...new Set((r.members||[]).filter(x=>!x.lead).map(x=>x.team||'팀 미지정'))];
+  const mem=(r.members||[]).slice().sort((a,b)=>(b.lead-a.lead)||((a.status==='run'?0:1)-(b.status==='run'?0:1))||(b.last-a.last));
+  const st=$('stage');st.querySelectorAll('.plate').forEach(e=>e.remove());
+  let leadN=0;
+  mem.slice(0,6).forEach((x,i)=>{const [l,t]=SEATS[i];const p=document.createElement('div');p.className='plate '+x.status;p.style.left=l+'%';p.style.top=t+'%';
+    const nm=x.lead?('팀장'+(++leadN>1?' '+leadN:'')):(x.team||'팀 미지정');
+    p.innerHTML=`<div class="t"><span class="dot"></span>${esc(nm)}</div><div class="r">${esc(x.model||'')}${x.last?' · '+ago(now-x.last):''}</div><div class="w">${esc(x.title||ST[x.status])}</div>`;st.appendChild(p)});
+  leadN=0;
+  $('side').innerHTML=`<div class="stat"><div><b>${r.staff}</b>직원</div><div><b style="color:var(--run)">${r.running}</b>일하는 중</div><div><b>${r.done}</b>끝남</div><div><b>${r.idle}</b>쉬는 중</div><div><b>${r.doneToday}</b>오늘 끝낸 작업</div></div>
+    <div>${(r.teams||[]).map(t=>`<span class="tg">${esc(t.name)} ${t.running?`<b>${t.running}</b>/`:''}${t.staff}</span>`).join('')}</div>`+
+    mem.map(x=>{const nm=x.lead?('팀장'+(++leadN>1?' '+leadN:'')):(x.team||'팀 미지정');const c=x.lead?PAL[0]:teamColor(x.team||'팀 미지정',teamNames);
+      return `<div class="ag ${x.status}"><div class="av" style="background:${c}">${esc(nm.slice(0,1))}</div><div><div class="nm">${esc(nm)}<span>${x.lead?'팀장':'팀원'} · ${esc(x.model||'')}</span></div><div class="note">${esc(x.title||'')}</div></div><div class="tm">${x.status==='run'?'<b>일하는 중</b>':ST[x.status]}${x.last?ago(now-x.last):''}</div></div>`}).join('')+
+    (rs.length&&mem.length>(r.members||[]).length?'':'')+'<div class="note">작업 제목은 대표님이 "제목도 보이기"를 켰을 때만 보여요.</div>'}
+async function load(){
+  if(!KEY){location.href='/';return}
+  try{const r=await fetch('/api/admin/board?code='+encodeURIComponent(CODE),{headers:{Authorization:'Bearer '+KEY}});
+    if(r.status===401){location.href='/';return}
+    const j=await r.json();const m=(j.members||[]).find(x=>x.id===ID);
+    if(!m){$('nm').textContent='이 대표님은 수업에서 나갔어요';$('side').innerHTML='';$('tabs').innerHTML='';return}
+    render(m,j.now||Date.now())}catch(e){$('sub')&&($('sub').textContent=' · 연결 문제')}}
+load();setInterval(load,5000);
+</script></body></html>
