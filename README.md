@@ -1,9 +1,17 @@
 # Aside Office (나만의 작은 Aside 작업실)
 
-> **대표님 바로 쓰는 법 (Mac 터미널에 한 줄씩)**
-> 1. 다운로드: `git clone https://github.com/zsooflow/aside-office.git` (또는 위 초록 **Code** 버튼 → Download ZIP)
-> 2. 실행: `cd aside-office && python3 server.py` (ZIP으로 받았으면 `cd ~/Downloads/aside-office-main && python3 server.py`)
-> 3. 열기: 브라우저에서 http://localhost:8686 (폰은 터미널에 찍힌 주소)
+> **설치는 Aside에게 이 한 줄이면 돼요**
+> ```
+> github.com/zsooflow/aside-office 를 내 컴퓨터에 설치해줘
+> ```
+> AI가 [INSTALL.md](INSTALL.md) 순서대로 받기 → 설정 → 자동 실행 → 폰 주소(Tailscale) → 접속 코드까지 해 줘요.
+> 대표님이 직접 하실 일: (Mac) 터미널에 한 줄 붙여넣기가 나오면 붙여넣기, 폰에서 접속 코드 붙여넣고 홈 화면에 추가.
+>
+> - 이 컴퓨터에서: http://localhost:8686
+> - 폰에서: `https://<컴퓨터이름>.<tailnet>.ts.net:8443` (Tailscale, 내 기기에서만 열려요)
+> - 예시 화면(가짜 데이터 데모): https://zsooflow.github.io/aside-office/ ← 이건 보기용이에요. 내 기록은 내 컴퓨터에서만 보여요.
+>
+> [![install-test](https://github.com/zsooflow/aside-office/actions/workflows/install-test.yml/badge.svg)](https://github.com/zsooflow/aside-office/actions/workflows/install-test.yml) 윈도우·맥 실제 컴퓨터에서 설치→자동 실행→접속 코드→해제를 매번 시험해요.
 
 Aside에서 돌아가는 AI 작업들을 **작은 사무실처럼** 보여주는 대시보드예요.
 

@@ -1,0 +1,86 @@
+name: install-test
+# 실제 윈도우·맥 컴퓨터(GitHub 무료 러너)에서 설치 → 자동 실행 등록 → 서버 → 접속 코드 → 해제까지 확인
+# 사용자 폴더는 한글+공백 경로("김 대표")로 바꿔서 시험해요. Aside 기록은 tests/make_fixture.py가 만든 가짜 데이터예요.
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: 한글·공백 사용자 폴더 만들기
+        run: |
+          $h = Join-Path $env:RUNNER_TEMP "김 대표"
+          New-Item -ItemType Directory -Force $h | Out-Null
+          "USERPROFILE=$h" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "HOME=$h" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "PYTHONUTF8=1" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+      - name: 가짜 Aside 기록 (%USERPROFILE%\.aside\u\0)
+        run: python tests/make_fixture.py
+      - name: 1) 설치 (windows\setup.ps1)
+        run: powershell -ExecutionPolicy Bypass -File windows\setup.ps1
+      - name: 설치 결과 확인
+        run: |
+          Get-Content "$env:USERPROFILE\.aside-office\env"
+          if (-not (Test-Path "$env:USERPROFILE\.aside-office\token")) { throw "token 없음" }
+      - name: 2) 자동 실행 등록 (시작 프로그램 바로가기)
+        run: |
+          powershell -ExecutionPolicy Bypass -File windows\install-autostart.ps1
+          $lnk = Join-Path ([Environment]::GetFolderPath("Startup")) "aside-office.lnk"
+          if (-not (Test-Path $lnk)) { throw "바로가기 없음" }
+          $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk); "$($s.TargetPath) $($s.Arguments)"
+      - name: 3) 로그인 때처럼 바로가기 내용으로 켜기
+        run: |
+          $lnk = Join-Path ([Environment]::GetFolderPath("Startup")) "aside-office.lnk"
+          $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+          Start-Process -FilePath $s.TargetPath -ArgumentList $s.Arguments -WorkingDirectory $s.WorkingDirectory -WindowStyle Hidden
+      - name: 4) 점검 (상태·접속 코드·홈 화면 파일)
+        run: python tests/smoke.py 8686
+      - name: 서버 로그
+        if: always()
+        run: Get-Content "$env:USERPROFILE\.aside-office\server.log" -ErrorAction SilentlyContinue | Select-Object -Last 40
+      - name: 5) 해제
+        run: |
+          powershell -ExecutionPolicy Bypass -File windows\install-autostart.ps1 -Remove
+          $lnk = Join-Path ([Environment]::GetFolderPath("Startup")) "aside-office.lnk"
+          if (Test-Path $lnk) { throw "해제 안 됨" }
+          Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like "*start.ps1*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+          Get-NetTCPConnection -State Listen -LocalPort 8686 -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
+          Start-Sleep 2
+          if (Get-NetTCPConnection -State Listen -LocalPort 8686 -ErrorAction SilentlyContinue) { throw "아직 켜져 있음" }
+          "해제 완료"
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: 한글·공백 사용자 폴더 만들기
+        run: |
+          H="$RUNNER_TEMP/김 대표"; mkdir -p "$H"
+          echo "HOME=$H" >> $GITHUB_ENV
+      - name: 가짜 Aside 기록 (~/.aside/u/0)
+        run: python3 tests/make_fixture.py
+      - name: 1) 설치 (scripts/setup.py)
+        run: python3 scripts/setup.py && cat "$HOME/.aside-office/env" && test -f "$HOME/.aside-office/token" && stat -f "%Sp" "$HOME/.aside-office/token"
+      - name: 2) 자동 실행 등록 (launchd com.aside-office)
+        run: |
+          python3 scripts/setup.py --install-service
+          plutil -lint "$HOME/Library/LaunchAgents/com.aside-office.plist"
+          launchctl print gui/$(id -u)/com.aside-office | grep -E "state|pid" | head -3
+      - name: 3) 점검 (상태·접속 코드·홈 화면 파일)
+        run: python3 tests/smoke.py 8686
+      - name: 서버 로그
+        if: always()
+        run: tail -40 "$HOME/.aside-office/server.err.log" "$HOME/.aside-office/server.out.log" || true
+      - name: 4) 해제
+        run: |
+          python3 scripts/setup.py --uninstall-service
+          sleep 2
+          if launchctl print gui/$(id -u)/com.aside-office >/dev/null 2>&1; then echo "해제 안 됨"; exit 1; fi
+          if curl -s -m 2 http://127.0.0.1:8686/api/health; then echo "아직 켜져 있음"; exit 1; fi
+          echo "해제 완료"

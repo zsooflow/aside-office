@@ -19,7 +19,7 @@ CFG_PATH = os.path.join(HERE, "config.json")
 DEFAULT_CFG = {
     "aside_dir": "~/.aside/u/0",
     "port": 8686,
-    "host": "0.0.0.0",
+    "host": "127.0.0.1",    # 폰은 Tailscale 주소로. 같은 와이파이로 직접 보려면 0.0.0.0
     "hours": 48,
     "rooms": [],            # 비우면 모든 프로젝트. 예: ["ai-강의"]
     "exclude_rooms": ["personal"],
@@ -29,18 +29,44 @@ DEFAULT_CFG = {
     "send_link": "",        # 지시 보내기 버튼 링크 (예: 텔레그램 봇 t.me/...)
     "allow_send": True,      # 화면에서 직원에게 지시 보내기 (Aside CLI 공식 명령 사용)
     "aside_cli": "$HOME/.aside/cli/Aside CLI.app/Contents/MacOS/aside",
+    "local_no_login": True,  # 이 컴퓨터에서 localhost로 열 때는 접속 코드 없이 (Tailscale·와이파이로 들어오면 코드 필요)
 }
+
+OFFICE_HOME = os.path.join(os.path.expanduser("~"), ".aside-office")
+ENV_FILE = os.path.join(OFFICE_HOME, "env")
+TOKEN_FILE = os.path.join(OFFICE_HOME, "token")
+
+def read_env_file(path):
+    out = {}
+    if os.path.isfile(path):
+        for line in open(path, encoding="utf-8"):
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                out[k.strip()] = v.strip().strip('"')
+    return out
 
 def load_cfg():
     cfg = dict(DEFAULT_CFG)
     if os.path.exists(CFG_PATH):
         cfg.update(json.load(open(CFG_PATH, encoding="utf-8")))
+    # relay처럼 ~/.aside-office/env 와 환경변수가 config.json 보다 우선
+    env = read_env_file(ENV_FILE)
+    env.update({k: v for k, v in os.environ.items() if k.startswith(("OFFICE_", "ASIDE_USER_DIR", "ASIDE_CLI"))})
+    if env.get("OFFICE_PORT"): cfg["port"] = int(env["OFFICE_PORT"])
+    if env.get("OFFICE_HOST"): cfg["host"] = env["OFFICE_HOST"]
+    if env.get("ASIDE_USER_DIR"): cfg["aside_dir"] = env["ASIDE_USER_DIR"]
+    if env.get("ASIDE_CLI"): cfg["aside_cli"] = env["ASIDE_CLI"]
+    if env.get("OFFICE_LOCAL_NO_LOGIN"): cfg["local_no_login"] = env["OFFICE_LOCAL_NO_LOGIN"] not in ("0", "false", "no")
+    tf = env.get("OFFICE_TOKEN_FILE", TOKEN_FILE)
+    if os.path.isfile(tf):
+        tok = open(tf, encoding="utf-8").read().strip()
+        if tok:
+            cfg["access_key"] = tok
     if not cfg.get("access_key"):
         cfg["access_key"] = secrets.token_urlsafe(9)
         json.dump(cfg, open(CFG_PATH, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
-    cfg["aside_dir"] = os.path.expanduser(cfg["aside_dir"])
-    if os.environ.get("OFFICE_PORT"):
-        cfg["port"] = int(os.environ["OFFICE_PORT"])
+    cfg["aside_dir"] = os.path.expanduser(os.path.expandvars(cfg["aside_dir"]))
     return cfg
 
 CFG = load_cfg()
@@ -291,16 +317,60 @@ class Handler(SimpleHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def _is_local(self):
+        # Tailscale Serve 같은 프록시는 127.0.0.1에서 들어오므로, 전달 헤더가 있으면 '밖에서 온 것'으로 봐요.
+        if self.client_address[0] not in ("127.0.0.1", "::1"):
+            return False
+        h = self.headers
+        if h.get("X-Forwarded-For") or h.get("Tailscale-User-Login") or h.get("Forwarded"):
+            return False
+        host = (h.get("Host") or "").split(":")[0]
+        return host in ("localhost", "127.0.0.1", "[::1]", "")
+
+    def _cookie_key(self):
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == "office_key":
+                return v
+        return ""
+
     def _authed(self):
-        if self.client_address[0] in ("127.0.0.1", "::1"):
+        if CFG.get("local_no_login", True) and self._is_local():
             return True
+        key = CFG["access_key"]
         q = parse_qs(urlparse(self.path).query)
-        return q.get("key", [""])[0] == CFG["access_key"] or ("key=" + CFG["access_key"]) in (self.headers.get("Cookie") or "")
+        if secrets.compare_digest(q.get("key", [""])[0], key):
+            return True
+        auth = self.headers.get("Authorization") or ""
+        if auth.startswith("Bearer ") and secrets.compare_digest(auth[7:].strip(), key):
+            return True
+        return secrets.compare_digest(self._cookie_key(), key)
+
+    def _set_key_cookie(self):
+        secure = "; Secure" if (self.headers.get("X-Forwarded-Proto") == "https" or self.headers.get("Tailscale-User-Login")) else ""
+        self.send_header("Set-Cookie", f"office_key={CFG['access_key']}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax{secure}")
+
+    PUBLIC = ("/login.html", "/manifest.json", "/icons/", "/fonts/")
+
+    def _send_login(self):
+        try:
+            body = open(os.path.join(WEB, "login.html"), "rb").read()
+        except Exception:
+            body = "접속 코드가 필요해요".encode()
+        self.send_response(401); self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(body)
 
     def do_GET(self):
         u = urlparse(self.path)
+        if u.path == "/api/health":
+            self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers()
+            self.wfile.write(b'{"ok":true}'); return
         if not self._authed():
-            self.send_response(403); self.end_headers(); self.wfile.write("접근 키가 필요해요".encode()); return
+            if u.path.startswith(self.PUBLIC):
+                return super().do_GET()
+            if u.path.startswith("/api/"):
+                self.send_response(401); self.end_headers(); self.wfile.write("접속 코드가 필요해요".encode()); return
+            return self._send_login()
         if u.path == "/api/state":
             try:
                 body = json.dumps(build_state(), ensure_ascii=False).encode()
@@ -325,14 +395,28 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(body); return
         if u.path in ("/", "/index.html") and "key=" in (u.query or ""):
             self.send_response(302)
-            self.send_header("Set-Cookie", f"key={CFG['access_key']}; Path=/; Max-Age=2592000; SameSite=Lax")
+            self._set_key_cookie()
             self.send_header("Location", "/"); self.end_headers(); return
         return super().do_GET()
 
     def do_POST(self):
         u = urlparse(self.path)
+        if u.path == "/api/login":
+            n = int(self.headers.get("Content-Length") or 0)
+            try:
+                code = (json.loads(self.rfile.read(min(n, 2000)) or b"{}").get("code") or "").strip()
+            except Exception:
+                code = ""
+            if code and secrets.compare_digest(code, CFG["access_key"]):
+                self.send_response(200); self._set_key_cookie()
+                self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b'{"ok":true}')
+            else:
+                time.sleep(1)
+                self.send_response(401); self.send_header("Content-Type", "application/json"); self.end_headers()
+                self.wfile.write('{"ok":false,"message":"코드가 맞지 않아요"}'.encode())
+            return
         if not self._authed():
-            self.send_response(403); self.end_headers(); return
+            self.send_response(401); self.end_headers(); return
         if u.path == "/api/send" and CFG.get("allow_send"):
             n = int(self.headers.get("Content-Length") or 0)
             try:
@@ -355,5 +439,7 @@ def lan_ip():
 if __name__ == "__main__":
     srv = ThreadingHTTPServer((CFG["host"], CFG["port"]), Handler)
     print(f"Aside Office (나만의 작은 Aside 작업실): http://localhost:{CFG['port']}")
-    print(f"폰(같은 와이파이): http://{lan_ip()}:{CFG['port']}/?key={CFG['access_key']}")
+    if CFG["host"] in ("0.0.0.0", "::"):
+        print(f"폰(같은 와이파이): http://{lan_ip()}:{CFG['port']}  (처음 열 때 접속 코드 입력)")
+    print("폰(Tailscale): tailscale serve --bg --https=8443 http://127.0.0.1:%d  →  https://<맥이름>.<tailnet>.ts.net:8443" % CFG["port"])
     srv.serve_forever()

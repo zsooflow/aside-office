@@ -1,0 +1,41 @@
+"""설치된 Aside Office가 제대로 도는지 확인 (맥·윈도우 공통). 사용: python tests/smoke.py [port]"""
+import json, sys, time, urllib.request, urllib.error
+from pathlib import Path
+port = int(sys.argv[1]) if len(sys.argv) > 1 else 8686
+B = f"http://127.0.0.1:{port}"
+code = (Path.home() / ".aside-office" / "token").read_text(encoding="utf-8").strip()
+def req(path, headers=None, data=None):
+    r = urllib.request.Request(B + path, data=data, headers=headers or {})
+    try:
+        with urllib.request.urlopen(r, timeout=10) as res:
+            return res.status, res.read(), res.headers
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(), e.headers
+for i in range(40):
+    try:
+        if req("/api/health")[0] == 200: break
+    except Exception: pass
+    time.sleep(1)
+else:
+    sys.exit("서버가 안 떠요")
+REMOTE = {"X-Forwarded-For": "100.64.0.9", "Host": "pc.example.ts.net"}
+checks = []
+def ok(name, cond): checks.append((name, cond)); print(("PASS " if cond else "FAIL ") + name)
+s, b, _ = req("/api/state"); st = json.loads(b) if s == 200 else {}
+ok("이 컴퓨터에서 /api/state 200", s == 200)
+room = (st.get("rooms") or [{}])[0]
+ok("예시 방·직원이 보임", room.get("name") == "달빛랩 예시" and len(room.get("agents", [])) >= 3)
+ok("[팀명] 규칙으로 팀 묶임", any(a.get("tag") == "영상팀" for a in room.get("agents", [])))
+ok("밖(Tailscale)에서 코드 없이 /api/state 막힘 401", req("/api/state", REMOTE)[0] == 401)
+s, b, _ = req("/", REMOTE); ok("밖에서 첫 화면은 접속 코드 화면", s == 401 and "접속 코드".encode() in b)
+ok("홈 화면 manifest 200", req("/manifest.json", REMOTE)[0] == 200)
+ok("아이콘 200", req("/icons/icon-192.png", REMOTE)[0] == 200)
+ok("틀린 코드 거절", req("/api/login", {**REMOTE, "Content-Type": "application/json"}, json.dumps({"code": "wrong"}).encode())[0] == 401)
+s, _, h = req("/api/login", {**REMOTE, "Content-Type": "application/json", "X-Forwarded-Proto": "https"}, json.dumps({"code": code}).encode())
+ck = (h.get("Set-Cookie") or "").split(";")[0]
+ok("맞는 코드 로그인 + 쿠키", s == 200 and ck.startswith("office_key="))
+ok("쿠키로 /api/state 200", req("/api/state", {**REMOTE, "Cookie": ck})[0] == 200)
+ok("테마 목록 200", req("/themes/list.json")[0] == 200)
+bad = [n for n, c in checks if not c]
+print(f"\n{len(checks) - len(bad)}/{len(checks)} 통과")
+sys.exit(1 if bad else 0)
