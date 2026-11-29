@@ -1083,7 +1083,7 @@ class Handler(SimpleHTTPRequestHandler):
             elif act == "message":
                 st, res = classboard.send_message(b.get("to"), b.get("text"))
             elif act == "msgstatus":
-                st, res = classboard.msg_status(b.get("id"), b.get("status") if b.get("status") in ("read", "started", "declined") else "read")
+                st, res = classboard.msg_status(b.get("ids") or b.get("id"), b.get("status") if b.get("status") in ("read", "started", "declined") else "read")
             elif act == "block":
                 st, res = classboard.block(b.get("from"))
             elif act == "look":

@@ -329,6 +329,11 @@ def send_message(to, text):
     if not text or len(text) > 2000:
         return 400, {"ok": False, "message": "메시지는 1~2000자예요"}
     st, res = _call("POST", d["hub"] + "/api/message", {"to": str(to or "all")[:20], "text": text}, key=d["key"])
+    if st == 200:
+        try:
+            poll_inbox()
+        except Exception:
+            pass
     return (st or 502), {"ok": st == 200, "message": ("보냈어요" + (f" ({res.get('delivered')}명)" if res.get("delivered") is not None else "")) if st == 200 else (res.get("error") or "보내지 못했어요")}
 
 
@@ -336,11 +341,12 @@ def msg_status(mid, status):
     d = _me()
     if not d:
         return 400, {"ok": False}
-    st, res = _call("POST", d["hub"] + "/api/inbox/status", {"id": str(mid)[:12], "status": status}, key=d["key"])
+    ids = [str(x)[:12] for x in (mid if isinstance(mid, list) else [mid])][:100]
+    st, res = _call("POST", d["hub"] + "/api/inbox/status", {"ids": ids, "status": status}, key=d["key"])
     if st == 200:
         inbox = read_inbox()
         for m in inbox.get("messages", []):
-            if m.get("id") == mid:
+            if m.get("id") in ids:
                 m["status"] = status
         _write_inbox(inbox)
     return (st or 502), {"ok": st == 200, "message": res.get("error") or ""}
@@ -381,7 +387,7 @@ def poll_inbox():
         return None
     st, res = _call("GET", d["hub"] + "/api/inbox", key=d["key"])
     if st == 200:
-        _write_inbox({"messages": res.get("messages", []), "at": int(time.time() * 1000), "me": d.get("member")})
+        _write_inbox({"messages": res.get("messages", []), "at": int(time.time() * 1000), "me": res.get("me") or d.get("member"), "live": res.get("live")})
     return st
 
 
@@ -638,12 +644,13 @@ class Pusher:
 
 
 class Pinger:
-    """수업 보드 참여 중이거나 원격 지시가 켜져 있으면 3초마다 허브의 '새 소식 번호' 하나만 봐요(Redis 명령 1개).
-    번호가 바뀌었을 때만 메시지함·원격 지시를 읽어요. 2시간 동안 새 것이 없으면 10초로 느리게, 새 것이 오면 다시 3초."""
-    FAST, SLOW, IDLE_AFTER = 3, 10, 2 * 3600
+    """허브의 '새 소식 번호' 하나만 봐요(Redis 명령 1개). 번호가 바뀌었을 때만 메시지함·원격 지시를 읽어요.
+    강사가 보드에서 '시작'을 누른 동안(최대 6시간)만 3초, '끝'이면 30초(30분 동안 새 것이 없으면 2분).
+    '시작/끝'은 30초마다 허브의 live 표시 하나로 확인해요."""
+    FAST, NORMAL, SLOW, IDLE_AFTER, LIVE_EVERY = 3, 30, 120, 30 * 60, 30
 
     def __init__(self):
-        self.last_v, self.last_new, self.key = None, time.time(), None
+        self.last_v, self.last_new, self.key, self.live, self.live_at = None, time.time(), None, False, 0
 
     def tick(self):
         d = load()
@@ -652,7 +659,12 @@ class Pinger:
         if not active:
             return self.SLOW
         if d["key"] != self.key:
-            self.key, self.last_v, self.last_new = d["key"], None, time.time()
+            self.key, self.last_v, self.last_new, self.live_at = d["key"], None, time.time(), 0
+        if time.time() - self.live_at >= self.LIVE_EVERY:
+            self.live_at = time.time()
+            st0, r0 = _call("GET", d["hub"] + "/api/live?code=" + urllib.request.quote(str(d.get("code") or "")), timeout=8)
+            if st0 == 200:
+                self.live = bool(r0.get("live"))
         st, res = _call("GET", d["hub"] + "/api/ping", key=d["key"], timeout=8)
         if st == 200:
             v = res.get("v", 0)
@@ -666,15 +678,22 @@ class Pinger:
                     poll_remote()
                 except Exception:
                     pass
-        return self.FAST if time.time() - self.last_new < self.IDLE_AFTER else self.SLOW
+        if self.live:
+            return self.FAST
+        return self.NORMAL if time.time() - self.last_new < self.IDLE_AFTER else self.SLOW
 
     def run(self):
         while True:
             try:
                 wait = self.tick()
             except Exception:
-                wait = self.SLOW
-            time.sleep(wait)
+                wait = self.NORMAL
+            # 느린 동안에도 '시작'은 30초 안에 알아채요
+            end = time.time() + wait
+            while time.time() < end:
+                time.sleep(min(3, end - time.time()))
+                if not self.live and time.time() - self.live_at >= self.LIVE_EVERY:
+                    break
 
     def start(self):
         threading.Thread(target=self.run, daemon=True, name="classboard-ping").start()

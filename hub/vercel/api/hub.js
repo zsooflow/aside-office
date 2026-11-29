@@ -94,9 +94,10 @@ async function sendMessage(code, fromId, fromName, to, text) {
   if (!text) return [400, { error: "보낼 말이 비어 있어요" }];
   if (text.length > MSG_MAX) return [400, { error: "메시지는 2000자까지예요" }];
   const [ids] = await redis(["SMEMBERS", "memset:" + code]);
-  let targets = to === "all" ? ids.filter(x => x !== fromId) : ids.filter(x => x === to);
-  if (!targets.length) return [404, { error: "받을 사람이 수업에 없어요" }];
-  if (fromId !== "teacher") {   // 받는 사람이 차단했으면 조용히 빼요
+  let targets = to === "all" ? ids.filter(x => x !== fromId) : to === "teacher" ? [] : ids.filter(x => x === to);
+  if (!targets.length && to !== "teacher" && to !== "all") return [404, { error: "받을 사람이 수업에 없어요" }];
+  if (to === "teacher" && fromId === "teacher") return [400, { error: "형식이 이상해요" }];
+  if (fromId !== "teacher" && targets.length) {   // 받는 사람이 차단했으면 조용히 빼요
     const bl = await redis(...targets.map(x => ["SISMEMBER", "block:" + x, fromId]));
     targets = targets.filter((x, k) => !bl[k]);
   }
@@ -104,6 +105,7 @@ async function sendMessage(code, fromId, fromName, to, text) {
   const msg = { id, code, from: fromId, fromName: s(fromName, 20) || "강사", to, text, ts: t };
   const cmds = [["SET", "msg:" + id, JSON.stringify(msg), "EX", WEEK_S], ["LPUSH", "sent:" + code, id], ["LTRIM", "sent:" + code, 0, 299], ["EXPIRE", "sent:" + code, WEEK_S]];
   for (const x of targets) cmds.push(["LPUSH", "inbox:" + x, id], ["LTRIM", "inbox:" + x, 0, 99], ["EXPIRE", "inbox:" + x, WEEK_S]);
+  if (fromId !== "teacher") cmds.push(["LPUSH", "msent:" + fromId, id], ["LTRIM", "msent:" + fromId, 0, 99], ["EXPIRE", "msent:" + fromId, WEEK_S]);
   await redis(...cmds);
   await bump(targets);
   return [200, { ok: true, id, delivered: targets.length }];
@@ -212,7 +214,7 @@ export default async function handler(req, res) {
       }
       if (path === "/api/admin/board" && method === "GET") {
         const code = (u.searchParams.get("code") || "").toUpperCase();
-        const [cv, ids] = await redis(["GET", "cls:" + code], ["SMEMBERS", "memset:" + code]);
+        const [cv, ids, live, tin] = await redis(["GET", "cls:" + code], ["SMEMBERS", "memset:" + code], ["GET", "live:" + code], ["LRANGE", "sent:" + code, 0, 99]);
         const c = parse(cv);
         if (!c) return send(res, 404, { error: "없는 수업 코드예요" });
         let members = [];
@@ -225,7 +227,7 @@ export default async function handler(req, res) {
           if (gone.length) await redis(["SREM", "memset:" + code, ...gone]);
         }
         members.sort((a, b) => a.joined - b.joined);
-        return send(res, 200, { class: c, now: t, members });
+        return send(res, 200, { class: c, now: t, members, live: live ? parseInt(live, 10) : 0 });
       }
       if (path === "/api/admin/message" && method === "POST") {
         const code = s(body.code, 12).toUpperCase();
@@ -242,6 +244,22 @@ export default async function handler(req, res) {
       if (path === "/api/admin/message" && method === "DELETE") {
         await redis(["DEL", "msg:" + (u.searchParams.get("id") || "")]);
         return send(res, 200, { ok: true });
+      }
+      if (path === "/api/admin/live" && method === "POST") {
+        const code = s(body.code, 12).toUpperCase();
+        if (body.on) await redis(["SET", "live:" + code, String(t), "EX", 6 * 3600]); else await redis(["DEL", "live:" + code]);
+        return send(res, 200, { ok: true, live: !!body.on });
+      }
+      if (path === "/api/admin/chat" && method === "GET") {   // 강사 ↔ 이 대표님 1:1 (+ 강사가 모두에게 보낸 것)
+        const code = (u.searchParams.get("code") || "").toUpperCase(), id = u.searchParams.get("id") || "";
+        const [ids, stm] = await redis(["LRANGE", "sent:" + code, 0, 299], ["HGETALL", "mst:" + id]);
+        const vals = ids.length ? (await redis(["MGET", ...ids.map(x => "msg:" + x)]))[0] : [];
+        const sm = {}; for (let k = 0; k < (stm || []).length; k += 2) sm[stm[k]] = stm[k + 1];
+        const msgs = vals.map(parse).filter(Boolean).filter(m => (m.from === "teacher" && (m.to === id || m.to === "all")) || (m.from === id && m.to === "teacher"))
+          .map(m => ({ id: m.id, from: m.from, fromName: m.fromName, to: m.to, text: m.text, ts: m.ts, mine: m.from === "teacher", read: m.from === "teacher" && !!sm[m.id] }));
+        const unread = msgs.filter(m => !m.mine).map(m => m.id);
+        if (unread.length) await redis(["HSET", "tmst:" + code, ...unread.flatMap(x => [x, "read"])], ["EXPIRE", "tmst:" + code, WEEK_S]);
+        return send(res, 200, { messages: msgs.reverse() });
       }
       if (path === "/api/admin/remote" && method === "POST") {
         const code = s(body.code, 12).toUpperCase();
@@ -288,6 +306,10 @@ export default async function handler(req, res) {
       await redis(["SET", "mem:" + id, JSON.stringify(m), "EX", WEEK_S], ["SET", "key:" + kh, id, "EX", WEEK_S],
                   ["SADD", "memset:" + code, id], ["EXPIREAT", "memset:" + code, Math.ceil(c.expires / 1000)]);
       return send(res, 200, { member: id, key, code });
+    }
+    if (path === "/api/live" && method === "GET") {   // 오피스가 30초마다: 수업 '시작' 중인지 (명령 1개)
+      const [v] = await redis(["GET", "live:" + (u.searchParams.get("code") || "").toUpperCase().slice(0, 12)]);
+      return send(res, 200, { live: !!v });
     }
     if (path === "/api/ping" && method === "GET") {
       if (!auth.startsWith("Bearer ")) return send(res, 401, { error: "쓰기 키가 필요해요" });
@@ -365,15 +387,22 @@ export default async function handler(req, res) {
         return send(res, st, r);
       }
       if (path === "/api/inbox" && method === "GET") {
-        const [ids, stm] = await redis(["LRANGE", "inbox:" + me.id, 0, 99], ["HGETALL", "mst:" + me.id]);
-        const vals = ids.length ? (await redis(["MGET", ...ids.map(x => "msg:" + x)]))[0] : [];
+        const [ids, stm, mine, live] = await redis(["LRANGE", "inbox:" + me.id, 0, 99], ["HGETALL", "mst:" + me.id], ["LRANGE", "msent:" + me.id, 0, 99], ["GET", "live:" + me.code]);
+        const all = [...ids, ...mine];
+        const vals = all.length ? (await redis(["MGET", ...all.map(x => "msg:" + x)]))[0] : [];
         const sm = {}; for (let k = 0; k < (stm || []).length; k += 2) sm[stm[k]] = stm[k + 1];
-        return send(res, 200, { messages: vals.map(parse).filter(Boolean).map(m => ({ id: m.id, from: m.from, fromName: m.fromName, to: m.to, text: m.text, ts: m.ts, status: sm[m.id] || "" })) });
+        const msgs = vals.map(parse).filter(Boolean);
+        const sentOne = msgs.filter(m => m.from === me.id && m.to !== "all");   // 내가 1:1로 보낸 것 → 받는 사람이 읽었는지
+        const reads = sentOne.length ? await redis(...sentOne.map(m => m.to === "teacher" ? ["HGET", "tmst:" + me.code, m.id] : ["HGET", "mst:" + m.to, m.id])) : [];
+        const rd = {}; sentOne.forEach((m, k) => { if (reads[k]) rd[m.id] = true; });
+        return send(res, 200, { me: me.id, live: !!live, messages: msgs.map(m => ({ id: m.id, from: m.from, fromName: m.fromName, to: m.to, text: m.text, ts: m.ts, mine: m.from === me.id,
+          status: m.from === me.id ? "" : (sm[m.id] || ""), read: !!rd[m.id] })) });
       }
       if (path === "/api/inbox/status" && method === "POST") {
         const st = ["read", "started", "declined"].includes(body.status) ? body.status : null;
-        if (!st || !/^[a-f0-9]{12}$/.test(body.id || "")) return send(res, 400, { error: "형식이 이상해요" });
-        await redis(["HSET", "mst:" + me.id, body.id, st], ["EXPIRE", "mst:" + me.id, WEEK_S]);
+        const ids = (Array.isArray(body.ids) ? body.ids : [body.id]).filter(x => /^[a-f0-9]{12}$/.test(x || "")).slice(0, 100);
+        if (!st || !ids.length) return send(res, 400, { error: "형식이 이상해요" });
+        await redis(["HSET", "mst:" + me.id, ...ids.flatMap(x => [x, st])], ["EXPIRE", "mst:" + me.id, WEEK_S]);
         return send(res, 200, { ok: true });
       }
       if (path === "/api/block" && method === "POST") {

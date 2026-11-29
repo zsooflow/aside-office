@@ -39,8 +39,17 @@ h1{font-size:21px;font-weight:800;letter-spacing:-.4px}h1 small{font-size:13px;c
 .note{color:var(--sub);font-size:12px;margin-top:4px}
 .empty{color:var(--sub);padding:40px;text-align:center}
 @media (max-width:860px){.mid{grid-template-columns:1fr}.stage{width:100%;height:auto;max-height:none}.plate{width:96px;padding:4px 5px}.plate .r{display:none}}
+.tc{position:fixed;right:16px;bottom:16px;width:min(420px,calc(100vw - 32px));height:min(560px,calc(100vh - 32px));background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:0 16px 40px rgba(0,0,0,.45);display:none;flex-direction:column;z-index:8}
+.tc.on{display:flex}.tc .tt{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}.tc .tt b{font-size:15px}.tc .tt button,.tc .tt select{font:700 12px inherit;font-family:inherit;padding:5px 9px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+.tc .tt .on{background:var(--accent);color:#1a1d33;border-color:var(--accent)}
+.tc .bl{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:6px}
+.b2{max-width:80%;padding:8px 11px;border-radius:14px;font-size:14px;line-height:1.5;white-space:pre-wrap;word-break:break-word}.b2.in{align-self:flex-start;background:rgba(127,127,127,.15)}.b2.out{align-self:flex-end;background:var(--accent);color:#1a1d33}
+.b2.sys{align-self:center;font-size:12px;background:rgba(255,107,94,.12);border:1px solid rgba(255,107,94,.4)}.b2.ai{align-self:flex-start;background:rgba(94,224,143,.14);border:1px solid rgba(94,224,143,.4)}
+.b2 .mt{display:block;font-size:10.5px;opacity:.65;text-align:right;margin-top:2px}.b2 .lb{display:inline-block;font-size:10.5px;font-weight:800;padding:1px 6px;border-radius:5px;background:rgba(127,127,127,.22);margin-right:4px}.b2 a{color:inherit}
+.tc .ti{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line)}.tc .ti textarea{flex:1;height:40px;resize:none;padding:9px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.15);color:var(--ink);font:500 14px inherit;font-family:inherit}.tc .ti button{border:0;border-radius:10px;padding:0 14px;background:var(--accent);color:#1a1d33;font:800 14px inherit;font-family:inherit;cursor:pointer}
+.tc .hn{font-size:11.5px;color:var(--sub);padding:0 12px 8px}
 </style></head><body>
-<header><a class="back" id="back" href="/">← 수업 보드</a><h1 id="nm">불러오는 중<small id="sub"></small></h1><span id="siteBox"></span><button id="rcBtn" style="display:none;font:700 13px inherit;font-family:inherit;padding:8px 14px;border-radius:10px;border:1px solid #ff7a7a;background:rgba(255,90,90,.15);color:var(--ink);cursor:pointer">AI에게 지시 (동의함)</button><button id="msgBtn" style="font:700 13px inherit;font-family:inherit;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:rgba(127,127,127,.15);color:var(--ink);cursor:pointer">이 대표님께 메시지</button></header>
+<header><a class="back" id="back" href="/">← 수업 보드</a><h1 id="nm">불러오는 중<small id="sub"></small></h1><span id="siteBox"></span><button id="rcBtn" style="display:none;font:700 13px inherit;font-family:inherit;padding:8px 14px;border-radius:10px;border:1px solid #ff7a7a;background:rgba(255,90,90,.15);color:var(--ink);cursor:pointer">AI에게 지시 (동의함)</button><button id="chatBtn2" style="font:700 13px inherit;font-family:inherit;padding:8px 14px;border-radius:10px;border:0;background:var(--accent);color:#1a1d33;cursor:pointer">채팅</button><button id="msgBtn" style="display:none" style="font:700 13px inherit;font-family:inherit;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:rgba(127,127,127,.15);color:var(--ink);cursor:pointer">이 대표님께 메시지</button></header>
 <div id="mdlg" style="display:none;position:fixed;inset:0;background:rgba(5,7,20,.6);z-index:9;align-items:center;justify-content:center"><div style="width:min(520px,94vw);background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px">
 <h3 style="font-size:17px">메시지 보내기</h3><p class="note">받는 대표님 화면에 알림 카드로 떠요(자동 실행 없음, 7일 뒤 삭제).</p>
 <input id="mFrom" placeholder="보낸 사람 이름" style="width:100%;margin-top:8px;padding:8px;border-radius:9px;border:1px solid var(--line);background:rgba(0,0,0,.2);color:var(--ink);font:500 14px inherit;font-family:inherit">
@@ -52,6 +61,7 @@ h1{font-size:21px;font-weight:800;letter-spacing:-.4px}h1 small{font-size:13px;c
 <textarea id="rcTx" maxlength="2000" placeholder="예: 테스트: 안녕이라고만 답해" style="width:100%;height:100px;margin-top:8px;padding:10px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.2);color:var(--ink);font:500 14px inherit;font-family:inherit"></textarea>
 <div style="display:flex;gap:8px;margin-top:8px"><button id="rcGo" style="flex:1;padding:10px;border:0;border-radius:10px;background:#ff6b5e;color:#fff;font:700 14px inherit;font-family:inherit;cursor:pointer">지시 보내기</button><button id="rcX" style="flex:1;padding:10px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink);font:700 14px inherit;font-family:inherit;cursor:pointer">닫기</button></div>
 <p id="rcRes" class="note"></p><div id="rcList" style="margin-top:8px;display:flex;flex-direction:column;gap:6px"></div></div></div>
+<div class="tc" id="tc"><div class="tt"><b id="tcName">채팅</b><span id="tcTabs"></span><select id="tcRoom" style="display:none"></select><button id="tcX" style="margin-left:auto">✕</button></div><div class="bl" id="tcBl"></div><div class="hn" id="tcHint"></div><div class="ti"><textarea id="tcIn" maxlength="2000" placeholder="메시지 (Enter 보내기)"></textarea><button id="tcGo">보내기</button></div></div>
 <div class="tabs" id="tabs"></div>
 <div class="mid"><div class="stage" id="stage"><img id="bg" src="office.png" alt="사무실"></div><div class="side" id="side"></div></div>
 <script>
@@ -103,7 +113,7 @@ async function load(){
     if(r.status===401){location.href='/';return}
     const j=await r.json();const m=(j.members||[]).find(x=>x.id===ID);
     if(!m){$('nm').textContent='이 대표님은 수업에서 나갔어요';$('side').innerHTML='';$('tabs').innerHTML='';return}
-    RCM=m.remote;$('rcBtn').style.display=m.remote?'inline-block':'none';
+    const hadRCM=!!RCM;RCM=m.remote;$('rcBtn').style.display='none';if(hadRCM!==!!RCM&&$('tc').classList.contains('on'))tcTabs();
     await applyLook(m);render(m,j.now||Date.now())}catch(e){$('sub')&&($('sub').textContent=' · 연결 문제')}}
 $('msgBtn').onclick=()=>{$('mFrom').value=localStorage.getItem('cbTeacher')||'강사';$('mRes').textContent='';$('mdlg').style.display='flex';$('mTx').focus()};
 $('mX').onclick=()=>$('mdlg').style.display='none';
@@ -119,5 +129,26 @@ $('rcGo').onclick=async()=>{const t=$('rcTx').value.trim();if(!t){$('rcRes').tex
   const r=await fetch('/api/admin/remote',{method:'POST',headers:{Authorization:'Bearer '+KEY,'Content-Type':'application/json'},body:JSON.stringify({code:CODE,to:ID,room:$('rcRoom').value,text:t,fromName:localStorage.getItem('cbTeacher')||'강사'})});
   const j=await r.json().catch(()=>({}));$('rcRes').textContent=r.ok?'보냈어요. 대표님 컴퓨터가 확인하는 중…':'보내지 못했어요: '+(j.error||r.status);if(r.ok){$('rcTx').value='';rcList()}};
 setInterval(()=>{if($('rcdlg').style.display==='flex')rcList()},3000);   // 대화상자가 열려 있을 때만 3초마다 상태 보기
+
+/* ---- 강사 ↔ 이 대표님 채팅 (+ 동의했으면 AI에게) ---- */
+let TC={mode:'person',name:''};const linkify2=t=>esc(t).replace(/https:\/\/[^\s<>"']+/g,u=>`<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
+const hmx=ts=>new Date(ts).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'});const RSX={delivered:'전달됨',started:'실행 시작',rejected:'거절됨',done:'끝남'};
+function tcTabs(){$('tcTabs').innerHTML=RCM?`<button data-m="person" class="${TC.mode==='person'?'on':''}">사람에게</button> <button data-m="ai" class="${TC.mode==='ai'?'on':''}">AI에게</button>`:'';
+  $('tcTabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{TC.mode=b.dataset.m;tcTabs();tcBody(true)});
+  $('tcRoom').style.display=TC.mode==='ai'&&RCM?'inline-block':'none';if(RCM)$('tcRoom').innerHTML=(RCM.rooms||[]).map(r=>`<option value="${esc(r.t)}">${esc(r.name)}</option>`).join('');
+  $('tcHint').textContent=TC.mode==='ai'?'대표님이 동의한 방에서 대표님 AI가 일을 시작해요(대표님 계정 사용량). 10분 안에 안 받으면 만료.':'1분 5개·2000자 · 대표님 화면에 채팅으로 떠요(자동 실행 없음)'}
+async function tcBody(scroll){if(!$('tc').classList.contains('on'))return;const bl=$('tcBl');let html='';
+  try{if(TC.mode==='ai'){const j=await (await fetch('/api/admin/remote?id='+encodeURIComponent(ID),{headers:{Authorization:'Bearer '+KEY}})).json();
+      html=(j.commands||[]).slice().reverse().map(c=>`<div class="b2 out"><span class="lb">AI에게</span>${esc(c.roomName)}\n${linkify2(c.text)}<span class="mt">${hmx(c.ts)}</span></div><div class="b2 sys"><span class="lb">AI</span>${RSX[c.status]||c.status}${c.reason?' · '+esc(c.reason):''}</div>${c.result?`<div class="b2 ai"><span class="lb">AI</span>결과 요약\n${esc(c.result)}</div>`:''}`).join('')||'<div class="b2 sys">아직 AI에게 보낸 지시가 없어요</div>'}
+    else{const j=await (await fetch('/api/admin/chat?code='+encodeURIComponent(CODE)+'&id='+encodeURIComponent(ID),{headers:{Authorization:'Bearer '+KEY}})).json();
+      html=(j.messages||[]).map(m=>m.mine?`<div class="b2 out">${m.to==='all'?'<span class="lb">모두에게</span>':''}${linkify2(m.text)}<span class="mt">${m.read?'읽음 · ':''}${hmx(m.ts)}</span></div>`:`<div class="b2 in">${linkify2(m.text)}<span class="mt">${hmx(m.ts)}</span></div>`).join('')||'<div class="b2 sys">첫 메시지를 보내 보세요</div>'}}catch(e){html='<div class="b2 sys">불러오지 못했어요</div>'}
+  const atB=bl.scrollHeight-bl.scrollTop-bl.clientHeight<80;bl.innerHTML=html;if(scroll||atB)bl.scrollTop=bl.scrollHeight}
+async function tcSend(){const t=$('tcIn').value.trim();if(!t)return;if(t.length>2000){$('tcHint').textContent='2000자까지예요';return}const nm=localStorage.getItem('cbTeacher')||'강사';
+  const r=TC.mode==='ai'?await fetch('/api/admin/remote',{method:'POST',headers:{Authorization:'Bearer '+KEY,'Content-Type':'application/json'},body:JSON.stringify({code:CODE,to:ID,room:$('tcRoom').value,text:t,fromName:nm})})
+    :await fetch('/api/admin/message',{method:'POST',headers:{Authorization:'Bearer '+KEY,'Content-Type':'application/json'},body:JSON.stringify({code:CODE,to:ID,text:t,fromName:nm})});
+  const j=await r.json().catch(()=>({}));if(r.ok){$('tcIn').value='';tcBody(true)}else $('tcHint').textContent='보내지 못했어요: '+(j.error||r.status)}
+$('chatBtn2').onclick=()=>{$('tc').classList.add('on');$('tcName').textContent=(document.title.split('의 사무실')[0]||'')+'님과 채팅';tcTabs();tcBody(true);$('tcIn').focus()};
+$('tcX').onclick=()=>$('tc').classList.remove('on');$('tcGo').onclick=tcSend;$('tcIn').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();tcSend()}};
+setInterval(()=>tcBody(false),3000);
 load();setInterval(load,5000);
 </script></body></html>

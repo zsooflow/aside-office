@@ -115,7 +115,7 @@ header .sync{margin-left:auto;font-size:12px;color:var(--sub)}
 #cb .vr b{display:flex;flex-direction:column;gap:4px}#cb .vr .vn{font:500 12px P,sans-serif;padding:4px 6px;border-radius:7px;border:1px solid var(--line);background:rgba(127,127,127,.1);color:var(--ink);max-width:180px}
 #cb .vr select{font:700 12.5px P,sans-serif;padding:5px 6px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
 #cb .vr label{display:flex;gap:4px;align-items:center;font-size:12px;color:var(--sub)}
-.msgs{position:fixed;top:12px;right:12px;z-index:30;display:flex;flex-direction:column;gap:8px;width:min(380px,calc(100vw - 24px))}
+.msgs{position:fixed;top:12px;right:12px;z-index:14;display:flex;flex-direction:column;gap:8px;width:min(380px,calc(100vw - 24px))}
 .mc{background:var(--panel);border:1px solid var(--accent);border-radius:14px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
 .mc .h{font-size:12px;color:var(--sub);font-weight:700}.mc .h b{color:var(--ink);font-size:13px}
 .mc .x{font-size:14px;line-height:1.5;margin-top:5px;white-space:pre-wrap;word-break:break-word;max-height:180px;overflow:auto}
@@ -140,6 +140,39 @@ header .sync{margin-left:auto;font-size:12px;color:var(--sub)}
 #rmt .lg{margin-top:12px;display:flex;flex-direction:column;gap:6px}#rmt .li{border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12.5px}
 #rmt .li .t{white-space:pre-wrap;word-break:break-word;margin-top:3px}#rmt .li button{font:700 11.5px P,sans-serif;padding:5px 9px;border-radius:8px;border:1px solid var(--line);background:rgba(255,255,255,.07);color:var(--ink);cursor:pointer;margin:5px 5px 0 0}
 .mc.rc{border-color:#ff7a7a}
+/* 채팅 (텔레그램처럼) */
+.ch2{position:fixed;top:0;right:0;bottom:0;width:min(820px,100%);background:var(--bg);border-left:1px solid var(--line);z-index:16;display:none;grid-template-columns:240px 1fr;box-shadow:-12px 0 40px rgba(0,0,0,.35)}
+.ch2.on{display:grid}
+.ch2 .cl{border-right:1px solid var(--line);overflow:auto;display:flex;flex-direction:column}
+.ch2 .cl .hd{display:flex;align-items:center;justify-content:space-between;padding:14px 14px 8px;font-weight:800;font-size:16px}
+.ch2 .cl .hd button{border:0;background:rgba(127,127,127,.15);color:var(--ink);width:30px;height:30px;border-radius:8px;cursor:pointer;font:700 14px P,sans-serif}
+.cv{display:grid;grid-template-columns:34px 1fr auto;gap:9px;align-items:center;padding:9px 12px;cursor:pointer;border-bottom:1px solid var(--line)}
+.cv:hover,.cv.on{background:rgba(127,127,127,.12)}
+.cv .av{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#141833;font-size:13px}
+.cv .nm{font-weight:700;font-size:13.5px}.cv .pv{font-size:12px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px}
+.cv .ub{min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--run);color:#10142e;font-size:11px;font-weight:800;display:grid;place-items:center}
+.ch2 .cr{display:flex;flex-direction:column;min-width:0;min-height:0}
+.ch2 .ct{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.ch2 .ct b{font-size:15px}.ch2 .ct small{color:var(--sub)}.ch2 .ct .x{margin-left:auto}
+.ch2 .ct select,.ch2 .ct button{font:700 12.5px P,sans-serif;padding:6px 9px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+.ch2 .back{display:none}
+.bl{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:6px;background:rgba(127,127,127,.04)}
+.bb2{max-width:78%;padding:8px 11px;border-radius:14px;font-size:14px;line-height:1.5;white-space:pre-wrap;word-break:break-word;position:relative}
+.bb2.in{align-self:flex-start;background:var(--panel);border:1px solid var(--line);border-bottom-left-radius:4px}
+.bb2.out{align-self:flex-end;background:var(--accent);color:#1a1d33;border-bottom-right-radius:4px}
+.bb2.sys{align-self:center;background:rgba(255,107,94,.12);border:1px solid rgba(255,107,94,.45);font-size:12.5px;max-width:92%}
+.bb2.ai{align-self:flex-start;background:rgba(94,224,143,.12);border:1px solid rgba(94,224,143,.45)}
+.bb2 .mt{display:block;font-size:10.5px;opacity:.65;margin-top:3px;text-align:right}.bb2 .who{display:block;font-size:11px;font-weight:800;opacity:.8;margin-bottom:2px}
+.bb2 a{color:inherit;text-decoration:underline}
+.bb2 .mn{position:absolute;top:2px;right:-26px;border:0;background:transparent;color:var(--sub);cursor:pointer;font:800 14px P,sans-serif}
+.lbl{display:inline-block;font-size:10.5px;font-weight:800;padding:1px 6px;border-radius:5px;background:rgba(127,127,127,.2);margin-right:4px}
+.ci{border-top:1px solid var(--line);padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.ci .tabs2{display:flex;gap:6px}.ci .tabs2 button{font:700 12px P,sans-serif;padding:5px 10px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}.ci .tabs2 button.on{background:var(--accent);color:#1a1d33;border-color:var(--accent)}
+.ci .row{display:flex;gap:8px;align-items:flex-end}.ci textarea{flex:1;height:42px;max-height:140px;resize:none;font:500 14px P,sans-serif;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.ci .row button{font:800 14px P,sans-serif;padding:11px 16px;border-radius:12px;border:0;background:var(--accent);color:#1a1d33;cursor:pointer}
+.ci .hint{font-size:11.5px;color:var(--sub)}
+.pop{position:fixed;z-index:40;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.4);display:flex;flex-direction:column}.pop button{border:0;background:transparent;color:var(--ink);font:700 13px P,sans-serif;padding:10px 14px;text-align:left;cursor:pointer}.pop button:hover{background:rgba(127,127,127,.15)}
+@media (max-width:760px){.ch2{grid-template-columns:1fr}.ch2.conv .cl{display:none}.ch2:not(.conv) .cr{display:none}.ch2 .back{display:inline-block}}
 /* 대화 불러오기·검색 */
 .chat .ch{flex-wrap:wrap}
 .srch{margin-left:auto;display:flex;gap:6px;align-items:center}
@@ -198,7 +231,8 @@ header .sync{margin-left:auto;font-size:12px;color:var(--sub)}
   <label class="pick">사무실 테마<select id="themeSel"></select></label>
   <button class="send" id="composeBtn" style="display:none;border:0;cursor:pointer;font-family:P,sans-serif">지시 보내기</button>
   <button class="cbbtn" id="cbBtn">수업 보드 공유 <span id="cbDot"></span></button>
-  <button class="cbbtn" id="peerBtn" style="display:none">수업 보드 보기 · 메시지</button>
+  <button class="cbbtn" id="chatBtn" style="display:none">채팅 <span id="chatUnread" style="display:none;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--run);color:#10142e;font-size:11px;font-weight:800;line-height:18px"></span></button>
+  <button class="cbbtn" id="peerBtn" style="display:none">수업 보드 보기</button>
   <button class="cbbtn" id="rmtBtn" style="display:none">내 AI 원격 지시 (동의)</button>
   <div class="rbar" id="rbar"></div>
   <a class="tglink" id="send" style="display:none" target="_blank" rel="noopener">텔레그램으로 보내기 ↗</a>
@@ -234,6 +268,9 @@ header .sync{margin-left:auto;font-size:12px;color:var(--sub)}
   <div class="res" id="cbRes"></div>
 </div></div>
 <div class="msgs" id="msgs"></div>
+<div class="ch2" id="ch2"><div class="cl"><div class="hd">채팅 <button id="chX" aria-label="닫기">✕</button></div><div id="cvList"></div></div>
+  <div class="cr"><div class="ct" id="cTop"></div><div class="bl" id="cBl"></div>
+  <div class="ci"><div class="tabs2" id="cTabs"></div><div class="row"><textarea id="cIn" maxlength="2000" placeholder="메시지 입력 (Enter 보내기, Shift+Enter 줄바꿈)"></textarea><button id="cGo">보내기</button></div><div class="hint" id="cHint"></div></div></div></div>
 <div class="sheet" id="rmt"><div class="box">
   <h3>내 AI 원격 지시 (동의)</h3><p>허락한 사람이 내 Aside 방에 일을 시킬 수 있어요. 지시가 오면 이 컴퓨터가 아래 조건을 다시 확인하고, 맞을 때만 그 방에 새 채팅으로 시작해요. 모델·권한은 내 Aside 기본값 그대로예요.</p>
   <div id="rmtBody"></div><div class="res" id="rmtRes"></div>
@@ -477,7 +514,7 @@ cpEl('cpGo').onclick=async()=>{const res=cpEl('cpRes');const text=cpEl('cpText')
 let CB=null;
 async function cbLoad(rooms,titles){if(DEMO)return {status:{joined:false,defaultHub:'https://aside-classboard.vercel.app'},preview:{note:'예시 화면이라 실제로 보내지 않아요'},local:true};
   const sv=document.getElementById('cbSite');const q=rooms?`?rooms=${encodeURIComponent(rooms.join(','))}&titles=${titles?'true':'false'}&site=${encodeURIComponent(sv?sv.value.trim():'')}`:'';const r=await fetch('api/classboard'+q,{cache:'no-store'});return r.json()}
-async function cbDot(){try{const j=await cbLoad();const s=j.status||{};const d=$cb('cbDot');d.className=s.joined&&s.enabled?(s.lastError?'err':'on'):'';$cb('peerBtn').style.display=s.joined?'flex':'none';$cb('rmtBtn').style.display=s.joined&&j.local?'flex':'none';if(j.local&&s.joined&&s.enabled&&s.showLook!==false)cbSyncLook(false,s)}catch(e){}}
+async function cbDot(){try{const j=await cbLoad();const s=j.status||{};const d=$cb('cbDot');d.className=s.joined&&s.enabled?(s.lastError?'err':'on'):'';$cb('peerBtn').style.display=s.joined?'flex':'none';$cb('chatBtn').style.display=s.joined?'flex':'none';$cb('rmtBtn').style.display=s.joined&&j.local?'flex':'none';if(j.local&&s.joined&&s.enabled&&s.showLook!==false)cbSyncLook(false,s)}catch(e){}}
 /* 꾸민 사무실: 지금 테마 배경(최대 1280px·260KB)과 명찰 그림(96px)을 작게 만들어 허브로. 그림이 같으면 안 올려요. */
 let LOOK_BUSY=false;
 const sha1hex=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-1',new TextEncoder().encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join('');
@@ -541,24 +578,15 @@ setTimeout(cbDot,1500);setInterval(cbDot,30000);
 const linkify=t=>esc(t).replace(/https:\/\/[^\s<>"']+/g,u=>`<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
 let INBOX_SEEN=new Set(JSON.parse(localStorage.getItem('cbSeen')||'[]'));
 async function cbMsgAct(body){const r=await fetch('api/classboard',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});return r.json().catch(()=>({}))}
-async function pollInbox(){if(DEMO)return;try{const j=await (await fetch('api/classboard/inbox',{cache:'no-store'})).json();const box=document.getElementById('msgs');
-  const ms=(j.messages||[]).filter(m=>!m.status&&!INBOX_SEEN.has(m.id)&&m.from!==j.me).slice(0,4);
-  box.innerHTML=ms.map(m=>`<div class="mc" data-id="${esc(m.id)}"><div class="h">📩 <b>${esc(m.fromName)}</b>${m.from==='teacher'?' (강사)':''} · ${new Date(m.ts).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})}${m.to==='all'?' · 모두에게':''}</div><div class="x">${linkify(m.text)}</div>
-    <div class="bb"><button class="main" data-a="aside">내 Aside에게 보내기</button><button data-a="read">읽음</button><button data-a="reply">답장</button><button data-a="block" title="이 사람 메시지 안 받기">차단</button></div></div>`).join('');
-  box.querySelectorAll('.mc').forEach(el=>{const m=ms.find(x=>x.id===el.dataset.id);el.querySelectorAll('button').forEach(b=>b.onclick=async()=>{const a=b.dataset.a;
-    if(a==='aside'){openCompose({});document.getElementById('cpText').value=m.text;cpCount();await cbMsgAct({action:'msgstatus',id:m.id,status:'started'})}
-    else if(a==='read'){await cbMsgAct({action:'msgstatus',id:m.id,status:'read'})}
-    else if(a==='reply'){await cbMsgAct({action:'msgstatus',id:m.id,status:'read'});openPeers(m.from)}
-    else if(a==='block'){if(m.from==='teacher'){alert('강사 메시지는 차단할 수 없어요');return}if(!confirm(m.fromName+'님 메시지를 더는 안 받을까요?'))return;await cbMsgAct({action:'block',from:m.from})}
-    INBOX_SEEN.add(m.id);localStorage.setItem('cbSeen',JSON.stringify([...INBOX_SEEN].slice(-300)));pollInbox()})})}catch(e){}}
+async function pollInbox(){return chatPull()}
 async function openPeers(to){const pg=document.getElementById('pg');pg.innerHTML='<div class="empty">불러오는 중…</div>';document.getElementById('peers').classList.add('on');document.getElementById('pRes').textContent='';
   try{const j=await (await fetch('api/classboard/peers',{cache:'no-store'})).json();if(j.error)throw new Error(j.error);const ms=j.members||[];
     pg.innerHTML=ms.map(m=>{const rs=(m.summary&&m.summary.rooms)||[];const run=rs.reduce((a,r)=>a+r.running,0),st=rs.reduce((a,r)=>a+r.staff,0);
       return `<div class="pc"><h4>${esc(m.name)}${m.me?' <small>(나)</small>':''}</h4>${rs.length?rs.map(r=>`<div class="rr"><b>${esc(r.name)}</b> · ${r.running?r.running+'명 일하는 중':'쉬는 중'} · 직원 ${r.staff} · 오늘 ${r.doneToday}</div>`).join(''):'<div class="rr">수업에 공개한 방이 없어요</div>'}${m.summary&&m.summary.site?`<div class="rr"><a href="${esc(m.summary.site)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">사이트 열기 ↗</a></div>`:''}${m.me?'':`<button data-to="${esc(m.id)}">메시지</button>`}${m.remote?`<button data-rc="${esc(m.id)}" style="border-color:#ff7a7a">AI에게 지시 (동의함)</button>`:''}</div>`}).join('');
     document.getElementById('pTo').innerHTML='<option value="all">모두에게</option>'+ms.filter(m=>!m.me).map(m=>`<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
     if(to&&to!=='teacher')document.getElementById('pTo').value=to;
-    pg.querySelectorAll('button[data-to]').forEach(b=>b.onclick=()=>{document.getElementById('pTo').value=b.dataset.to;document.getElementById('pTx').focus()});
-    pg.querySelectorAll('button[data-rc]').forEach(b=>b.onclick=async()=>{const m=ms.find(x=>x.id===b.dataset.rc);const rooms=m.remote.rooms||[];
+    pg.querySelectorAll('button[data-to]').forEach(b=>b.onclick=()=>{document.getElementById('peers').classList.remove('on');openChat(b.dataset.to)});
+    pg.querySelectorAll('button[data-rc]').forEach(b=>b.onclick=async()=>{document.getElementById('peers').classList.remove('on');await openChat(b.dataset.rc);CH.mode='ai';chatTabs();chatTop();chatBody(true);return;const m=ms.find(x=>x.id===b.dataset.rc);const rooms=m.remote.rooms||[];
       const pick=rooms.length>1?prompt('어느 방에 시킬까요? 번호: '+rooms.map((r,i)=>(i+1)+') '+r.name).join(' '),'1'):'1';const room=rooms[(+pick||1)-1];if(!room)return;
       const t=prompt(m.name+'님 AI에게 ['+room.name+'] 방에서 시킬 일 (2000자까지)');if(!t)return;
       const j2=await cbMsgAct({action:'rcmd',to:m.id,room:room.t,text:t});alert(j2.message||'')});
@@ -613,5 +641,64 @@ async function openRmt(){const j=await rmtLoad()||{};const r=j.remote||{};const 
 document.getElementById('rmtX').onclick=()=>document.getElementById('rmt').classList.remove('on');
 document.getElementById('rmtBtn').onclick=openRmt;
 setInterval(rmtTick,3000);setTimeout(rmtTick,1500);
+
+/* ---- 채팅 (텔레그램처럼): 강사·대표님 1:1, '모두' 단체방, 내 AI 팀장 ---- */
+let CH={inbox:{messages:[]},peers:[],cur:null,mode:'person',aiRoom:null,rsent:[],hist:null,localRead:new Set()};
+const hm2=ts=>new Date(ts).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'});
+const convOf=m=>m.to==='all'?'all':(m.mine?m.to:m.from);
+function convName(id){if(id==='ai')return '내 AI 팀장';if(id==='all')return '모두 (단체방)';if(id==='teacher')return '강사';const p=CH.peers.find(x=>x.id===id);if(p)return p.name;const m=CH.inbox.messages.find(x=>x.from===id);return m?m.fromName:'대표님'}
+const unreadOf=id=>CH.inbox.messages.filter(m=>!m.mine&&!m.status&&!CH.localRead.has(m.id)&&convOf(m)===id);
+async function chatPull(){if(DEMO)return;try{CH.inbox=await (await fetch('api/classboard/inbox',{cache:'no-store'})).json();if(!CH.inbox.messages)CH.inbox.messages=[]}catch(e){}
+  const n=CH.inbox.messages.filter(m=>!m.mine&&!m.status&&!CH.localRead.has(m.id)).length;const u=document.getElementById('chatUnread');u.style.display=n?'inline-block':'none';u.textContent=n;
+  if(document.getElementById('ch2').classList.contains('on')){chatList();if(CH.cur&&CH.cur!=='ai'&&CH.mode==='person')chatBody()}}
+async function chatPeers(){try{const j=await (await fetch('api/classboard/peers',{cache:'no-store'})).json();CH.peers=(j.members||[]).filter(m=>!m.me)}catch(e){}}
+function chatList(){const ids=['ai','teacher','all',...CH.peers.map(p=>p.id)];CH.inbox.messages.forEach(m=>{const c=convOf(m);if(!ids.includes(c))ids.push(c)});
+  const last=id=>CH.inbox.messages.filter(m=>convOf(m)===id).sort((a,b)=>b.ts-a.ts)[0];
+  document.getElementById('cvList').innerHTML=ids.map(id=>{const l=last(id),u=unreadOf(id).length;const col=id==='ai'?'var(--run)':id==='teacher'?'var(--boss)':id==='all'?'#8fd0ff':'var(--accent)';
+    return `<div class="cv ${CH.cur===id?'on':''}" data-id="${esc(id)}"><div class="av" style="background:${col}">${id==='ai'?'AI':id==='all'?'모':esc(convName(id).slice(0,1))}</div><div><div class="nm">${esc(convName(id))}</div><div class="pv">${id==='ai'?'방 골라 내 Aside에게':l?esc(l.text):''}</div></div>${u?`<div class="ub">${u}</div>`:'<div></div>'}</div>`}).join('');
+  document.querySelectorAll('#cvList .cv').forEach(el=>el.onclick=()=>chatOpen(el.dataset.id))}
+async function chatOpen(id){CH.cur=id;CH.mode='person';document.getElementById('ch2').classList.add('conv');chatList();chatTop();chatTabs();await chatBody(true);
+  const un=unreadOf(id).map(m=>m.id);if(un.length){un.forEach(x=>CH.localRead.add(x));cbMsgAct({action:'msgstatus',ids:un,status:'read'});chatPull()}}
+function chatTop(){const id=CH.cur;const p=CH.peers.find(x=>x.id===id);let extra='';
+  if(id==='ai'){const rs=D.rooms;CH.aiRoom=CH.aiRoom&&rs.find(r=>r.id===CH.aiRoom)?CH.aiRoom:(curRoom()||rs[0]||{}).id;extra=`<select id="cAiRoom">${rs.map(r=>`<option value="${esc(r.id)}" ${r.id===CH.aiRoom?'selected':''}>${esc(r.name)}</option>`).join('')}</select>`}
+  if(p&&p.remote&&CH.mode==='ai'){extra=`<select id="cRmRoom">${p.remote.rooms.map(r=>`<option value="${esc(r.t)}">${esc(r.name)}</option>`).join('')}</select>`}
+  document.getElementById('cTop').innerHTML=`<button class="back" id="cBack">←</button><b>${esc(convName(id))}</b><small>${id==='all'?'수업 모두에게':id==='ai'?'내 오피스에서만 (허브로 안 가요)':p&&p.remote?'AI 원격 지시 동의함':''}</small>${extra}<span class="x"></span>`;
+  const b=document.getElementById('cBack');if(b)b.onclick=()=>document.getElementById('ch2').classList.remove('conv');
+  const ar=document.getElementById('cAiRoom');if(ar)ar.onchange=()=>{CH.aiRoom=ar.value;chatBody(true)}}
+function chatTabs(){const p=CH.peers.find(x=>x.id===CH.cur);const t=document.getElementById('cTabs');
+  if(p&&p.remote){t.innerHTML=`<button data-m="person" class="${CH.mode==='person'?'on':''}">사람에게</button><button data-m="ai" class="${CH.mode==='ai'?'on':''}">AI에게</button>`;t.querySelectorAll('button').forEach(b=>b.onclick=()=>{CH.mode=b.dataset.m;chatTabs();chatTop();chatBody(true)})}else t.innerHTML='';
+  document.getElementById('cHint').textContent=CH.cur==='ai'?'고른 방의 팀장에게 보내요(팀장이 없으면 새 채팅). 지시 보내기와 같아요.':CH.mode==='ai'?'이 대표님이 동의한 방에서 대표님 AI가 일을 시작해요. 사용량은 대표님 계정에서 차감돼요.':'1분 5개·2000자. https 링크만 눌러져요.'}
+const RS2={delivered:'전달됨',started:'실행 시작',rejected:'거절됨',done:'끝남'};
+async function chatBody(scroll){const bl=document.getElementById('cBl');const id=CH.cur;let html='';
+  if(id==='ai'){const r=D.rooms.find(x=>x.id===CH.aiRoom);const lead=r&&r.agents.find(a=>a.lead);
+    if(!lead)html='<div class="bb2 sys">아직 이 방에 팀장 채팅이 없어요. 보내면 새 채팅(새 팀장)이 생겨요.</div>';
+    else{try{const j=await (await fetch('api/history?id='+encodeURIComponent(lead.id)+'&limit=40',{cache:'no-store'})).json();
+      html=(j.items||[]).map(x=>x.who==='boss'?`<div class="bb2 out">${linkify(x.text)}<span class="mt">${hm2(x.ts)}</span></div>`:`<div class="bb2 ai"><span class="who"><span class="lbl">AI</span>${esc(lead.name)}</span>${linkify(x.text.slice(0,1500))}<span class="mt">${hm2(x.ts)}</span></div>`).join('')}catch(e){html='<div class="bb2 sys">대화를 불러오지 못했어요</div>'}}}
+  else if(CH.mode==='ai'){try{const j=await (await fetch('api/classboard/rsent',{cache:'no-store'})).json();CH.rsent=(j.commands||[]).filter(c=>c.to===id).sort((a,b)=>a.ts-b.ts)}catch(e){}
+    html=CH.rsent.map(c=>`<div class="bb2 out"><span class="who"><span class="lbl">AI에게</span>${esc(c.roomName)}</span>${linkify(c.text)}<span class="mt">${hm2(c.ts)}</span></div><div class="bb2 sys"><span class="lbl">AI</span>${RS2[c.status]||c.status}${c.reason?' · '+esc(c.reason):''}</div>${c.result?`<div class="bb2 ai"><span class="who"><span class="lbl">AI</span>결과 요약</span>${esc(c.result)}</div>`:''}`).join('')||'<div class="bb2 sys">아직 AI에게 보낸 지시가 없어요</div>'}
+  else{const ms=CH.inbox.messages.filter(m=>convOf(m)===id).sort((a,b)=>a.ts-b.ts);
+    html=ms.map(m=>m.mine?`<div class="bb2 out">${linkify(m.text)}<span class="mt">${m.to!=='all'&&m.read?'읽음 · ':''}${hm2(m.ts)}</span></div>`:`<div class="bb2 in" data-id="${esc(m.id)}">${id==='all'||m.from==='teacher'?`<span class="who">${esc(m.fromName)}${m.from==='teacher'?' (강사)':''}</span>`:''}${linkify(m.text)}<span class="mt">${hm2(m.ts)}</span><button class="mn" data-id="${esc(m.id)}">…</button></div>`).join('')||'<div class="bb2 sys">첫 메시지를 보내 보세요</div>'}
+  const atBottom=bl.scrollHeight-bl.scrollTop-bl.clientHeight<80;bl.innerHTML=html;if(scroll||atBottom)bl.scrollTop=bl.scrollHeight;
+  bl.querySelectorAll('.mn').forEach(b=>b.onclick=e=>{e.stopPropagation();const m=CH.inbox.messages.find(x=>x.id===b.dataset.id);bubbleMenu(e.clientX,e.clientY,m)});
+  bl.querySelectorAll('.bb2.in').forEach(el=>{let t;el.oncontextmenu=e=>{e.preventDefault();bubbleMenu(e.clientX,e.clientY,CH.inbox.messages.find(x=>x.id===el.dataset.id))};
+    el.ontouchstart=e=>{t=setTimeout(()=>{const tt=e.touches[0];bubbleMenu(tt.clientX,tt.clientY,CH.inbox.messages.find(x=>x.id===el.dataset.id))},550)};el.ontouchend=()=>clearTimeout(t)})}
+function bubbleMenu(x,y,m){if(!m)return;document.querySelectorAll('.pop').forEach(e=>e.remove());const p=document.createElement('div');p.className='pop';p.style.left=Math.min(x,innerWidth-200)+'px';p.style.top=Math.min(y,innerHeight-120)+'px';
+  p.innerHTML='<button data-a="aside">내 Aside에게 보내기</button>'+(m.from!=='teacher'?'<button data-a="block">이 사람 메시지 안 받기</button>':'');document.body.appendChild(p);
+  p.querySelectorAll('button').forEach(b=>b.onclick=async()=>{p.remove();if(b.dataset.a==='aside'){openCompose({});document.getElementById('cpText').value=m.text;cpCount();cbMsgAct({action:'msgstatus',ids:[m.id],status:'started'})}
+    else if(confirm(m.fromName+'님 메시지를 더는 안 받을까요?')){await cbMsgAct({action:'block',from:m.from});chatPull()}});
+  setTimeout(()=>document.addEventListener('click',()=>p.remove(),{once:true}),0)}
+async function chatSend(){const inp=document.getElementById('cIn');const t=inp.value.trim();if(!t)return;const id=CH.cur;const hint=document.getElementById('cHint');
+  if(t.length>2000){hint.textContent='2000자까지예요';return}
+  let j;if(id==='ai'){const r=D.rooms.find(x=>x.id===CH.aiRoom);const lead=r&&r.agents.find(a=>a.lead);
+    const res=await fetch('api/compose',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({room:CH.aiRoom,target:lead?lead.id:'new',mode:'auto',text:t})});j=await res.json().catch(()=>({}))}
+  else if(CH.mode==='ai'){const sel=document.getElementById('cRmRoom');j=await cbMsgAct({action:'rcmd',to:id,room:sel?sel.value:'',text:t})}
+  else j=await cbMsgAct({action:'message',to:id,text:t});
+  if(j&&j.ok){inp.value='';hint.textContent='';await chatPull();setTimeout(()=>chatBody(true),300)}else hint.textContent=(j&&j.message)||'보내지 못했어요'}
+document.getElementById('cGo').onclick=chatSend;
+document.getElementById('cIn').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();chatSend()}};
+document.getElementById('chX').onclick=()=>document.getElementById('ch2').classList.remove('on','conv');
+async function openChat(id){document.getElementById('ch2').classList.add('on');await chatPeers();await chatPull();chatList();if(id)chatOpen(id)}
+document.getElementById('chatBtn').onclick=()=>openChat();
+setInterval(()=>{if(document.getElementById('ch2').classList.contains('on')&&(CH.cur==='ai'||CH.mode==='ai'))chatBody()},3000);
 load();setInterval(load,5000);
 </script></body></html>
