@@ -74,7 +74,7 @@
     "브랜드A": {
       "theme": "editroom",
       "lead": {
-        "name": "Rawcut 팀장"
+        "name": "브랜드A 팀장"
       },
       "rules": {
         "감시팀": [
@@ -103,7 +103,7 @@
     "브랜드B": {
       "theme": "cafe",
       "lead": {
-        "name": "피콘 팀장"
+        "name": "브랜드B 팀장"
       },
       "rules": {
         "방향성팀": [
