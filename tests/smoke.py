@@ -36,6 +36,11 @@ ck = (h.get("Set-Cookie") or "").split(";")[0]
 ok("맞는 코드 로그인 + 쿠키", s == 200 and ck.startswith("office_key="))
 ok("쿠키로 /api/state 200", req("/api/state", {**REMOTE, "Cookie": ck})[0] == 200)
 ok("테마 목록 200", req("/themes/list.json")[0] == 200)
+ag = (room.get("agents") or [{}])[0].get("id", "")
+s, b, _ = req(f"/api/history?id={ag}&limit=10"); ok("대화 불러오기 200", s == 200 and "items" in json.loads(b or b"{}"))
+s, b, _ = req(f"/api/search?room={room.get('id','')}&q=%EC%98%81%EC%83%81"); ok("방 대화 검색 200", s == 200 and "hits" in json.loads(b or b"{}"))
+ok("밖에서 코드 없이 대화 불러오기 막힘 401", req(f"/api/history?id={ag}", REMOTE)[0] == 401)
+ok("밖에서 코드 없이 검색 막힘 401", req("/api/search?room=x&q=a", REMOTE)[0] == 401)
 bad = [n for n, c in checks if not c]
 print(f"\n{len(checks) - len(bad)}/{len(checks)} 통과")
 sys.exit(1 if bad else 0)

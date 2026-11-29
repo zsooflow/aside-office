@@ -11,6 +11,9 @@
 > - 폰에서: `https://<컴퓨터이름>.<tailnet>.ts.net:8443` (Tailscale, 내 기기에서만 열려요)
 > - 예시 화면(가짜 데이터 데모): https://zsooflow.github.io/aside-office/ ← 이건 보기용이에요. 내 기록은 내 컴퓨터에서만 보여요.
 >
+> **대화 불러오기·검색**: 직원 명찰·목록·아래 대화를 누르면 그 작업의 전체 대화가 시간순으로 열려요(위쪽 '이전 대화 더 불러오기', 아래 '직원들 대화' 끝의 '지난 대화 더 불러오기'로 48시간보다 오래된 대화까지).
+> '이 방 대화 검색'에 단어를 넣으면 이 방 모든 작업에서 찾고, 결과를 누르면 그 대화 위치로 가요. 비밀번호·토큰처럼 보이는 글자는 •••• 로 가려요.
+>
 > [![install-test](https://github.com/zsooflow/aside-office/actions/workflows/install-test.yml/badge.svg)](https://github.com/zsooflow/aside-office/actions/workflows/install-test.yml) 윈도우·맥 실제 컴퓨터에서 설치→자동 실행→접속 코드→해제를 매번 시험해요.
 
 Aside에서 돌아가는 AI 작업들을 **작은 사무실처럼** 보여주는 대시보드예요.

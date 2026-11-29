@@ -81,8 +81,40 @@ header .sync{margin-left:auto;font-size:12px;color:var(--sub)}
 .sheet button.main{background:var(--accent);color:#1a1d33}
 .sheet .res{margin-top:8px;font-size:12px;color:var(--sub);min-height:16px}
 .ag,.plate{cursor:pointer}
+/* 대화 불러오기·검색 */
+.chat .ch{flex-wrap:wrap}
+.srch{margin-left:auto;display:flex;gap:6px;align-items:center}
+.srch input{width:190px;font:500 13px P,sans-serif;padding:7px 10px;border-radius:9px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.srch button,.more,.dr .tb button{font:700 12.5px P,sans-serif;padding:7px 11px;border-radius:9px;border:1px solid var(--line);background:rgba(255,255,255,.07);color:var(--ink);cursor:pointer}
+.more{display:block;margin:6px auto 4px;padding:9px 16px}
+.c{cursor:pointer;border-radius:8px}.c:hover{background:rgba(255,255,255,.03)}
+.c .hd span.d{margin-left:4px}
+.dr{position:fixed;top:0;right:0;bottom:0;width:min(560px,100%);background:var(--bg);border-left:1px solid var(--line);z-index:15;display:none;flex-direction:column;box-shadow:-12px 0 40px rgba(0,0,0,.35)}
+.dr.on{display:flex}
+.dr .top{display:flex;align-items:center;gap:10px;padding:14px 16px 10px;border-bottom:1px solid var(--line)}
+.dr .top .av{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;font-weight:800;color:#141833;flex:none}
+.dr .top .av img{width:100%;height:100%;border-radius:inherit;image-rendering:pixelated}
+.dr .top h3{font-weight:800;font-size:16px;line-height:1.3}.dr .top p{font-size:12px;color:var(--sub);margin-top:2px}
+.dr .top .x{margin-left:auto;border:0;background:rgba(255,255,255,.08);color:var(--ink);width:34px;height:34px;border-radius:9px;font:700 16px P,sans-serif;cursor:pointer;flex:none}
+.dr .tb{display:flex;gap:6px;padding:8px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.dr .list{flex:1;overflow:auto;padding:10px 16px 20px;display:flex;flex-direction:column;gap:12px;-webkit-overflow-scrolling:touch}
+.msg{border-left:3px solid var(--line);padding:2px 0 2px 10px}
+.msg .h{font-size:12px;font-weight:700;color:var(--sub)}.msg .h b{color:var(--ink);font-weight:800;margin-right:6px}
+.msg .b{font-size:14px;line-height:1.55;white-space:pre-wrap;word-break:break-word;margin-top:3px;color:#e9e6f4}
+.msg.boss{border-left-color:var(--boss)}.msg.boss .h b{color:var(--boss)}
+.msg.lead{border-left-color:var(--accent)}.msg.agent{border-left-color:#8fd0ff}
+.msg.hit{background:rgba(255,214,107,.1);border-radius:6px}
+.msg mark,.hitrow mark{background:var(--accent);color:#141833;border-radius:3px;padding:0 2px}
+.dr .note{font-size:12px;color:var(--sub);text-align:center;padding:6px}
+.hitrow{padding:9px 10px;border-radius:10px;background:var(--panel);border:1px solid var(--line);cursor:pointer}
+.hitrow .h{font-size:12px;color:var(--sub);font-weight:700}.hitrow .h b{color:var(--ink)}
+.hitrow .s{font-size:13.5px;line-height:1.5;margin-top:3px;color:#e9e6f4;word-break:break-word}
+.dr .ft{padding:10px 16px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line);display:flex;gap:8px}
+.dr .ft button{flex:1;border:0;border-radius:11px;padding:12px;font:700 14px P,sans-serif;cursor:pointer;background:var(--accent);color:#1a1d33}
 /* 폰 */
 @media (max-width:760px){
+  .dr{width:100%;border-left:0}.dr .top{padding-top:calc(12px + env(safe-area-inset-top))}
+  .msg .b{font-size:15px}.srch{margin-left:0;width:100%}.srch input{flex:1;width:auto;font-size:16px}
   body{overflow:auto;overflow-x:hidden}
   .app{display:block;height:auto}
   aside{border:0;padding:14px 14px 4px;gap:8px}
@@ -106,7 +138,7 @@ header .sync{margin-left:auto;font-size:12px;color:var(--sub)}
   <label class="toggle"><input type="checkbox" id="lesson"> 수업 모드 (이 방만 보이기)</label>
   <label class="pick">사무실 테마<select id="themeSel"></select></label>
   <a class="send" id="send" style="display:none" target="_blank">지시 보내기</a>
-  <div class="foot">작업 기록을 5초마다 다시 읽어요.<br>Aside 데이터는 읽기만 해요.</div>
+  <div class="foot">작업 기록을 5초마다 바뀐 것만 읽어요.<br>Aside 데이터는 읽기만 해요.</div>
 </aside>
 <main>
   <header><h1 id="rname">불러오는 중</h1><div class="st" id="rstat"></div><div class="sync" id="sync"></div></header>
@@ -114,10 +146,11 @@ header .sync{margin-left:auto;font-size:12px;color:var(--sub)}
     <div class="stage" id="stage"><img id="bg" alt="사무실"></div>
     <div class="roster" id="roster"></div>
   </div>
-  <section class="chat"><div class="ch">직원들 대화 <span>대표님 지시 · 팀장 지시 · 팀원 보고</span></div><div class="feed" id="feed"></div></section>
+  <section class="chat"><div class="ch">직원들 대화 <span>대표님 지시 · 팀장 지시 · 팀원 보고 · 누르면 전체 대화</span><form class="srch" id="srch"><input id="sq" type="search" placeholder="이 방 대화 검색" enterkeyhint="search"><button>검색</button></form></div><div class="feed" id="feed"></div></section>
 </main>
 </div>
 <div class="sheet" id="sheet"><div class="box"><h3 id="shT">지시 보내기</h3><p id="shP"></p><textarea id="shX" placeholder="예: 3번 장면은 손 동작을 더 작게 다시 만들어줘"></textarea><div class="bt" id="shB"></div><div class="res" id="shR"></div></div></div>
+<div class="dr" id="dr"><div class="top" id="drTop"></div><div class="tb" id="drTb"></div><div class="list" id="drList"></div><div class="ft" id="drFt"></div></div>
 <div class="demo" id="demo">예시 데이터</div>
 <script>
 const qs=new URLSearchParams(location.search);
@@ -150,13 +183,18 @@ async function loadThemeList(){
   sel.value=T?T.id:'pixel';
   sel.onchange=async()=>{localStorage.setItem('theme:'+cur,sel.value);await loadTheme(sel.value);render()};
 }
+let DEMO=false,ETAG='',DEMOSRC=null;
 async function load(){
-  try{const r=await fetch('api/state',{cache:'no-store'});if(!r.ok)throw 0;D=await r.json();}
-  catch(e){const r=await fetch('demo-data.json',{cache:'no-store'});D=await r.json();const sh=Date.now()-D.syncedAt;D.rooms.forEach(r=>{r.agents.forEach(a=>a.updated+=sh);r.comments.forEach(c=>c.ts+=sh)});D.syncedAt=Date.now();document.getElementById('demo').style.display='block';}
+  let changed=true;
+  try{const r=await fetch('api/state',{cache:'no-store',headers:ETAG?{'If-None-Match':ETAG}:{}});
+    if(r.status===304){changed=false}else{if(!r.ok)throw 0;ETAG=r.headers.get('ETag')||'';D=await r.json();}}
+  catch(e){if(!DEMO){const r=await fetch('demo-data.json',{cache:'no-store'});D=await r.json();const sh=Date.now()-D.syncedAt;
+    D.rooms.forEach(r=>{r.agents.forEach(a=>a.updated+=sh);r.comments.forEach(c=>c.ts+=sh);(r.olderComments||[]).forEach(c=>c.ts+=sh);Object.values(r.history||{}).forEach(l=>l.forEach(x=>x.ts+=sh))});
+    D.syncedAt=Date.now();DEMO=true;document.getElementById('demo').style.display='block';}else{changed=false}}
   if(!T){await loadTheme(wantTheme());loadThemeList();}
   else if(wantTheme()!==T.id){await loadTheme(wantTheme());const s=document.getElementById('themeSel');if(s)s.value=T.id;}
   if(D.sendLink){const s=document.getElementById('send');s.href=D.sendLink;s.style.display='block'}
-  render();
+  if(changed){render();if(CONV&&CONV.live)refreshConv()}else{document.getElementById('sync').textContent='기록 읽은 시각 '+hm(Date.now())}
 }
 function findAg(room,name){return room.agents.find(x=>x.name===name)||room.agents.find(x=>x.tag===name)}
 function colorOf(room,name){if(name==='대표님')return 'var(--boss)';const a=findAg(room,name);return a?a.color:'#cfd3ea'}
@@ -184,13 +222,12 @@ function render(){
   const stage=document.getElementById('stage');stage.querySelectorAll('.plate').forEach(e=>e.remove());
   const seats=(T&&T.seats)||[];
   r.agents.forEach(a=>{if(a.seat==null||!seats[a.seat])return;const [x,y]=seats[a.seat];const p=document.createElement('div');p.className='plate '+a.status;p.style.left=x+'%';p.style.top=y+'%';
-    p.onclick=()=>openSheet(a);p.innerHTML=`<div class="t"><i></i><span class="pa ${(D.avatarStyle==='emoji'||D.avatarStyle==='image')&&a.look&&a.look.emoji&&!(D.avatarStyle==='image'&&a.look.image)?'em':''}" style="background:${a.color}">${avIn(a)}</span>${esc(a.name)}</div><div class="r">${a.lead?'팀장':esc(a.tag||'팀 미지정')} · ${esc(a.model||'')}</div><div class="w">${esc(a.now)}</div>${a.pct!=null?`<div class="b"><span style="width:${a.pct}%"></span></div>`:''}`;stage.appendChild(p)});
+    p.onclick=()=>openConv(a);p.innerHTML=`<div class="t"><i></i><span class="pa ${(D.avatarStyle==='emoji'||D.avatarStyle==='image')&&a.look&&a.look.emoji&&!(D.avatarStyle==='image'&&a.look.image)?'em':''}" style="background:${a.color}">${avIn(a)}</span>${esc(a.name)}</div><div class="r">${a.lead?'팀장':esc(a.tag||'팀 미지정')} · ${esc(a.model||'')}</div><div class="w">${esc(a.now)}</div>${a.pct!=null?`<div class="b"><span style="width:${a.pct}%"></span></div>`:''}`;stage.appendChild(p)});
   const teams={};r.agents.forEach(a=>{(teams[a.teamId||a.id]=teams[a.teamId||a.id]||[]).push(a)});
   const order=r.agents.filter(a=>a.lead).map(a=>a.id);
   document.getElementById('roster').innerHTML=order.map(tid=>{const lead=r.agents.find(a=>a.id===tid);const mem=(teams[tid]||[]).filter(a=>a.id!==tid);return `<div class="rh">채팅 · ${esc(lead.team||lead.role)} <span style="font-weight:500">(팀장 1명 · 팀원 ${mem.length}명)</span></div>`+[lead,...mem].map(a=>`<div class="ag ${a.status}" data-id="${a.id}">${avBox(a)}<div><div class="nm">${esc(a.name)} <span>${tagHtml(a)}${esc(a.model||'')}</span></div><div class="ds">${esc(a.now)}</div></div><div class="tm">${a.status==='run'?'<b>일하는 중</b>':a.status==='done'?'끝남':'쉬는 중'}${ago(a.updated)}</div></div>`).join('')}).join('');
-  document.querySelectorAll('#roster .ag').forEach(el=>el.onclick=()=>openSheet(r.agents.find(a=>a.id===el.dataset.id)));
-  const f=document.getElementById('feed');
-  f.innerHTML=(r.comments||[]).length?r.comments.slice().reverse().map(c=>`<div class="c ${c.from==='대표님'?'boss':''}">${c.from==='대표님'?`<div class="av" style="background:var(--boss)">대</div>`:avBox(findAg(r,c.from),'',c.from)}<div><div class="hd">${esc(c.from)} <em>→ ${esc(c.to)}</em><span>${hm(c.ts)}</span></div><div class="tx">${esc(c.text)}</div></div></div>`).join(''):'<div class="empty">아직 대화가 없어요.</div>';
+  document.querySelectorAll('#roster .ag').forEach(el=>el.onclick=()=>openConv(r.agents.find(a=>a.id===el.dataset.id)));
+  renderFeed(r);
 }
 
 let target=null;
@@ -210,5 +247,78 @@ async function send(mode){const t=document.getElementById('shX').value.trim();co
   try{const res=await fetch('api/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:target.id,mode,text:t})});const j=await res.json();
     r.textContent=j.ok?'전달했어요. 아래 대화에 곧 보여요.':'전달 못 했어요: '+(j.message||'');if(j.ok){document.getElementById('shX').value='';setTimeout(closeSheet,900)}}
   catch(e){r.textContent='전달 못 했어요(예시 화면에서는 보낼 수 없어요)'}}
+
+/* ---- 대화 불러오기·검색 ---- */
+const OLDER={};let CONV=null;
+const dt=ts=>{const d=new Date(ts),n=new Date();const same=d.toDateString()===n.toDateString();return (same?'':(d.getMonth()+1)+'/'+d.getDate()+' ')+hm(ts)};
+function curRoom(){return D.rooms.find(x=>x.id===cur)}
+function feedItems(r){const o=OLDER[r.id]?OLDER[r.id].items:[];const seen=new Set();const all=[...(r.comments||[]),...o].filter(c=>{const k=c.ts+'|'+c.from+'|'+(c.sid||'');if(seen.has(k))return false;seen.add(k);return true});return all.sort((a,b)=>b.ts-a.ts)}
+function renderFeed(r){
+  const f=document.getElementById('feed');const items=feedItems(r);const st=OLDER[r.id];
+  f.innerHTML=(items.length?items.map((c,i)=>`<div class="c ${c.from==='대표님'?'boss':''}" data-i="${i}">${c.from==='대표님'?`<div class="av" style="background:var(--boss)">대</div>`:avBox(findAg(r,c.from),'',c.from)}<div><div class="hd">${esc(c.from)} <em>→ ${esc(c.to)}</em><span>${dt(c.ts)}</span></div><div class="tx">${esc(c.text)}</div></div></div>`).join(''):'<div class="empty">아직 대화가 없어요.</div>')
+    +(st&&!st.more?'<div class="empty" style="text-align:center">더 지난 대화는 없어요.</div>':`<button class="more" id="feedMore">${st&&st.loading?'불러오는 중…':'지난 대화 더 불러오기'}</button>`);
+  f.querySelectorAll('.c').forEach(el=>el.onclick=()=>{const c=items[+el.dataset.i];if(c.sid)openConv(agentById(r,c.sid)||{id:c.sid,name:c.from===('대표님')?c.to:c.from},{around:c.ts})});
+  const b=document.getElementById('feedMore');if(b)b.onclick=()=>moreFeed(r);
+}
+function agentById(r,id){return r.agents.find(a=>a.id===id)}
+async function api(path,params){
+  if(DEMO)return demoApi(path,params);
+  const u=new URLSearchParams(Object.entries(params).filter(([k,v])=>v!=null));const res=await fetch('api/'+path+'?'+u,{cache:'no-store'});
+  if(!res.ok)throw new Error((await res.json().catch(()=>({}))).error||('오류 '+res.status));return res.json()}
+async function moreFeed(r){const st=OLDER[r.id]=OLDER[r.id]||{items:[],more:true};if(st.loading)return;st.loading=true;renderFeed(r);
+  const all=feedItems(r);const before=all.length?all[all.length-1].ts:Date.now();
+  try{const j=await api('room_history',{room:r.id,before,limit:50});st.items=st.items.concat(j.items);st.more=j.more&&j.items.length>0}catch(e){alert('불러오지 못했어요: '+e.message)}
+  st.loading=false;renderFeed(curRoom())}
+function whoName(who,c){const a=c.agent||{};if(who==='boss')return '대표님';if(who==='agent')return '다른 직원 보고';
+  if(c.root){return who==='lead'?(a.name||'팀장'):'팀원'}
+  const r=curRoom();const lead=r&&a.teamId?r.agents.find(x=>x.id===a.teamId):null;return who==='lead'?((lead&&lead.name)||'팀장'):(a.name||'팀원')}
+function hl(t,q){const e=esc(t);if(!q)return e;const i=e.toLowerCase().indexOf(esc(q).toLowerCase());if(i<0)return e;return e.slice(0,i)+'<mark>'+e.slice(i,i+esc(q).length)+'</mark>'+e.slice(i+esc(q).length)}
+function drTop(title,sub,a){const r=curRoom();
+  document.getElementById('drTop').innerHTML=`${a&&a.color?avBox(a):'<div class="av" style="background:var(--accent)">💬</div>'}<div><h3>${esc(title)}</h3><p>${sub}</p></div><button class="x" id="drX" aria-label="닫기">✕</button>`;
+  document.getElementById('drX').onclick=closeConv;document.getElementById('dr').classList.add('on')}
+function closeConv(){document.getElementById('dr').classList.remove('on');CONV=null}
+async function openConv(a,opt={}){
+  CONV={agent:a,items:[],more:false,newer:false,live:!opt.around,around:opt.around,q:opt.q||'',loading:true};
+  const sub=a.lead?'팀장 · '+esc(a.model||'')+' · '+esc(a.team||''):(a.tag?esc(a.tag)+' · ':'')+esc(a.model||'');
+  drTop(a.name||'대화',sub||'전체 대화 (사람이 읽는 말만)',a);
+  document.getElementById('drTb').innerHTML='';document.getElementById('drList').innerHTML='<div class="note">대화를 불러오는 중…</div>';
+  document.getElementById('drFt').innerHTML=D.canSend&&a.status?'<button id="drSend">이 직원에게 지시 보내기</button>':'';
+  const ds=document.getElementById('drSend');if(ds)ds.onclick=()=>openSheet(a);
+  try{const j=await api('history',{id:a.id,around:opt.around,limit:50});if(!CONV||CONV.agent!==a)return;Object.assign(CONV,{items:j.items,more:j.more,newer:!!j.newer,root:j.root,loading:false});renderConv(true)}
+  catch(e){document.getElementById('drList').innerHTML='<div class="note">대화를 불러오지 못했어요. '+esc(e.message)+'</div>'}}
+function renderConv(scroll){const c=CONV;if(!c)return;const L=document.getElementById('drList');
+  const top=c.more?'<button class="more" id="convMore">이전 대화 더 불러오기</button>':'<div class="note">대화 처음이에요</div>';
+  const bot=c.newer?'<button class="more" id="convNewer">최근 대화로 가기</button>':'';
+  L.innerHTML=top+(c.items.length?c.items.map(x=>`<div class="msg ${x.who} ${c.around&&x.ts===c.around?'hit':''}" data-ts="${x.ts}"><div class="h"><b>${esc(whoName(x.who,c))}</b>${dt(x.ts)}</div><div class="b">${hl(x.text,c.around&&x.ts===c.around?c.q:'')}</div></div>`).join(''):'<div class="note">읽을 대화가 없어요(도구 기록만 있는 작업이에요).</div>')+bot;
+  const m=document.getElementById('convMore');if(m)m.onclick=moreConv;
+  const n=document.getElementById('convNewer');if(n)n.onclick=()=>openConv(c.agent,{});
+  if(scroll){const h=c.around&&L.querySelector('.msg.hit');if(h)h.scrollIntoView({block:'center'});else L.scrollTop=L.scrollHeight}}
+async function moreConv(){const c=CONV;if(!c||!c.items.length)return;const L=document.getElementById('drList');const h0=L.scrollHeight;
+  document.getElementById('convMore').textContent='불러오는 중…';
+  try{const j=await api('history',{id:c.agent.id,before:c.items[0].ts,limit:50});if(CONV!==c)return;c.items=j.items.concat(c.items);c.more=j.more;renderConv(false);L.scrollTop=L.scrollHeight-h0}
+  catch(e){alert('불러오지 못했어요: '+e.message)}}
+async function refreshConv(){const c=CONV;if(!c||!c.live||c.loading)return;try{const j=await api('history',{id:c.agent.id,limit:20});if(CONV!==c)return;
+  const last=c.items.length?c.items[c.items.length-1].ts:0;const add=j.items.filter(x=>x.ts>last);if(!add.length)return;
+  const L=document.getElementById('drList');const atBottom=L.scrollHeight-L.scrollTop-L.clientHeight<60;c.items=c.items.concat(add);renderConv(false);if(atBottom)L.scrollTop=L.scrollHeight}catch(e){}}
+document.getElementById('srch').onsubmit=async e=>{e.preventDefault();const q=document.getElementById('sq').value.trim();if(!q)return;const r=curRoom();
+  CONV=null;drTop('“'+q+'” 검색',esc(r.name)+' 방 대화에서 찾는 중…');document.getElementById('drTb').innerHTML='';document.getElementById('drFt').innerHTML='';
+  document.getElementById('drList').innerHTML='<div class="note">찾는 중… (처음엔 몇 초 걸릴 수 있어요)</div>';
+  try{const j=await api('search',{room:r.id,q});
+    drTop('“'+q+'” 검색',`${esc(r.name)} 방 · ${j.total}건${j.total>j.hits.length?' 중 최근 '+j.hits.length+'건':''}${j.partial?' · 최근 작업 '+j.scanned+'개 안에서':''}`);
+    const L=document.getElementById('drList');
+    L.innerHTML=j.hits.length?j.hits.map((x,i)=>`<div class="hitrow" data-i="${i}"><div class="h"><b>${esc(x.from)}</b> · ${esc(x.task)} · ${dt(x.ts)}</div><div class="s">${hl(x.snippet,q)}</div></div>`).join(''):'<div class="note">찾는 말이 없어요.</div>';
+    L.querySelectorAll('.hitrow').forEach(el=>el.onclick=()=>{const x=j.hits[+el.dataset.i];openConv(agentById(r,x.sid)||{id:x.sid,name:x.task},{around:x.ts,q})});
+  }catch(err){document.getElementById('drList').innerHTML='<div class="note">검색하지 못했어요. '+esc(err.message)+'</div>'}};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.getElementById('dr').classList.contains('on'))closeConv()});
+/* 공개 예시(서버 없음): demo-data.json의 history·olderComments로 같은 기능을 보여줘요 */
+function demoApi(path,p){const r=curRoom();const H=r.history||{};
+  if(path==='history'){const a=agentById(r,p.id)||{};const L=(H[p.id]||[]).slice().sort((x,y)=>x.ts-y.ts);const lim=p.limit||50;
+    if(p.around!=null){const i=Math.max(0,L.findIndex(x=>x.ts>=p.around));const s=Math.max(0,i-Math.floor(lim/2));return {items:L.slice(s,s+lim),more:s>0,newer:s+lim<L.length,root:!!a.lead}}
+    const o=p.before!=null?L.filter(x=>x.ts<p.before):L;return {items:o.slice(-lim),more:o.length>lim,root:!!a.lead}}
+  if(path==='room_history'){const o=(r.olderComments||[]).filter(c=>c.ts<p.before).sort((a,b)=>a.ts-b.ts);return {items:o.slice(-p.limit),more:o.length>p.limit}}
+  if(path==='search'){const q=p.q.toLowerCase();const hits=[];
+    for(const [id,L] of Object.entries(H)){const a=agentById(r,id)||{};for(const x of L){const i=x.text.toLowerCase().indexOf(q);if(i<0)continue;
+      hits.push({sid:id,ts:x.ts,from:x.who==='boss'?'대표님':x.who==='lead'?(a.lead?a.name:'팀장'):a.name,task:a.name||id,snippet:(i>40?'…':'')+x.text.slice(Math.max(0,i-40),i+q.length+70)+'…'})}}
+    hits.sort((a,b)=>b.ts-a.ts);return {q:p.q,hits:hits.slice(0,40),total:hits.length}}}
 load();setInterval(load,5000);
 </script></body></html>

@@ -8,7 +8,7 @@ Aside 데이터에는 절대 쓰지 않습니다. 파이썬 기본 모듈만 씁
 실행:  python3 server.py            (http://localhost:8787)
 설정:  config.json (없으면 기본값)
 """
-import json, os, re, sqlite3, time, glob, secrets, socket, subprocess
+import json, os, re, sqlite3, time, glob, secrets, socket, subprocess, threading, hashlib, heapq
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
@@ -131,8 +131,33 @@ CLEAN_RES = [
     (re.compile(r"\s+"), " "),
 ]
 
-def clean(s, n=150):
+# 비밀 값·토큰처럼 보이는 문자열은 화면에 안 보이게 가려요
+MASK_RES = [
+    re.compile(r"\b(sk|pk|rk)-[A-Za-z0-9_\-]{16,}"),
+    re.compile(r"\b(ghp|gho|ghu|ghs|github_pat)_[A-Za-z0-9_]{16,}"),
+    re.compile(r"\bxox[abposr]-[A-Za-z0-9\-]{10,}"),
+    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"\bAIza[0-9A-Za-z_\-]{30,}"),
+    re.compile(r"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{5,}"),
+    re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._\-]{16,}"),
+    re.compile(r"(?i)((?:password|passwd|비밀번호|token|secret|api[_ -]?key|access[_ -]?key|토큰|코드)\s*[:=：]\s*)[^\s,;'\"]{4,}"),
+    re.compile(r"\b[0-9]{6,12}:[A-Za-z0-9_\-]{30,}"),          # 텔레그램 봇 토큰
+    re.compile(r"\b[A-Fa-f0-9]{32,}\b"),
+    re.compile(r"\b(?=[A-Za-z0-9+/_\-]*[0-9])(?=[A-Za-z0-9+/_\-]*[A-Z])(?=[A-Za-z0-9+/_\-]*[a-z])[A-Za-z0-9+/_\-]{40,}={0,2}"),
+]
+
+def mask(s):
     s = str(s or "")
+    for rx in MASK_RES:
+        if rx.groups and rx.pattern.startswith("(?i)(("):
+            s = rx.sub(lambda m: m.group(1) + "••••", s)
+        else:
+            s = rx.sub("••••", s)
+    s = s.replace(CFG.get("access_key") or "\0", "••••")
+    return s
+
+def clean(s, n=150):
+    s = mask(s)
     for rx, rep in CLEAN_RES:
         s = rx.sub(rep, s)
     s = s.strip()
@@ -146,28 +171,128 @@ def text_of(msg):
         return " ".join(x.get("text", "") for x in c if isinstance(x, dict) and x.get("type") == "text")
     return ""
 
-def tail_messages(sid, since_ms, max_bytes=1_500_000):
+# ---- 대화 파일 캐시: 파일 크기·수정 시각이 바뀐 부분만 다시 읽어요 ----
+_PATH_CACHE, _LOGS, _LOGS_LOCK = {}, {}, threading.Lock()
+TAIL_BYTES = 1_500_000
+
+def msg_path(sid):
+    p = _PATH_CACHE.get(sid)
+    if p and os.path.exists(p):
+        return p
     paths = glob.glob(os.path.join(CFG["aside_dir"], "sessions", f"*_{sid}", "messages.jsonl"))
-    if not paths:
-        return []
-    p = paths[0]
-    size = os.path.getsize(p)
-    with open(p, "rb") as f:
-        f.seek(max(0, size - max_bytes))
-        raw = f.read().split(b"\n")
-    if size > max_bytes:
-        raw = raw[1:]
+    p = paths[0] if paths else None
+    if p:
+        _PATH_CACHE[sid] = p
+    return p
+
+def _parse_lines(raw):
     out = []
     for line in raw:
         if not line or len(line) > 400_000:
+            continue
+        head = line[:40]
+        if b'"role":"user"' not in head and b'"role":"assistant"' not in head:
             continue
         try:
             o = json.loads(line)
         except Exception:
             continue
-        if o.get("timestamp", 0) >= since_ms and o.get("role") in ("user", "assistant"):
-            out.append(o)
+        if o.get("role") not in ("user", "assistant"):
+            continue
+        texts, tools = [], []
+        c = o.get("content")
+        if isinstance(c, str):
+            texts.append(c)
+        elif isinstance(c, list):
+            for x in c:
+                if not isinstance(x, dict):
+                    continue
+                if x.get("type") == "text":
+                    texts.append(x.get("text", ""))
+                elif x.get("type") == "toolCall":
+                    t = (x.get("arguments") or {}).get("title")
+                    if t:
+                        tools.append(t)
+        content = [{"type": "text", "text": "\n".join(texts)}] + [{"type": "toolCall", "arguments": {"title": t}} for t in tools]
+        out.append({"role": o["role"], "timestamp": o.get("timestamp", 0), "content": content})
     return out
+
+class FileLog:
+    """messages.jsonl 하나. 처음엔 끝부분만 읽고, 늘어난 부분만 이어 읽고, 필요하면 앞쪽을 더 읽어요."""
+    def __init__(self, path):
+        self.path, self.lock = path, threading.Lock()
+        self.entries, self.start, self.end, self.mtime = [], None, 0, 0
+
+    def _read(self, a, b, partial_first):
+        with open(self.path, "rb") as f:
+            f.seek(a)
+            raw = f.read(b - a)
+        lines = raw.split(b"\n")
+        if partial_first:
+            lines = lines[1:]
+        return lines
+
+    def refresh(self):
+        with self.lock:
+            st = os.stat(self.path)
+            if self.start is None or st.st_size < self.end:          # 처음이거나 파일이 새로 쓰였으면
+                self.start = max(0, st.st_size - TAIL_BYTES)
+                self.end, self.entries = self.start, []
+                if self.start > 0:                                   # 줄 중간에서 시작하지 않게
+                    with open(self.path, "rb") as f:
+                        f.seek(self.start)
+                        f.readline()
+                        self.start = self.end = f.tell()
+            if st.st_size > self.end:
+                with open(self.path, "rb") as f:
+                    f.seek(self.end)
+                    raw = f.read(st.st_size - self.end)
+                cut = raw.rfind(b"\n")
+                if cut >= 0:                                          # 다 쓴 줄까지만
+                    self.entries += _parse_lines(raw[:cut].split(b"\n"))
+                    self.end += cut + 1
+            self.mtime = st.st_mtime
+            return self
+
+    def extend_back(self, nbytes=4_000_000):
+        """앞쪽(더 오래된) 대화를 nbytes 만큼 더 읽어요. 더 없으면 False."""
+        with self.lock:
+            if not self.start:
+                return False
+            a = max(0, self.start - nbytes)
+            with open(self.path, "rb") as f:
+                f.seek(a)
+                if a > 0:
+                    f.readline()
+                a2 = f.tell()
+                raw = f.read(self.start - a2)
+            if raw.endswith(b"\n"):
+                raw = raw[:-1]
+            self.entries = _parse_lines(raw.split(b"\n")) + self.entries
+            self.start = a2
+            return True
+
+    def full(self):
+        self.refresh()
+        while self.extend_back():
+            pass
+        return self.entries
+
+def get_log(sid):
+    p = msg_path(sid)
+    if not p:
+        return None
+    with _LOGS_LOCK:
+        lg = _LOGS.get(p)
+        if not lg:
+            lg = _LOGS[p] = FileLog(p)
+    return lg.refresh()
+
+def tail_messages(sid, since_ms, max_bytes=TAIL_BYTES):
+    lg = get_log(sid)
+    if not lg:
+        return []
+    return [m for m in lg.entries if m["timestamp"] >= since_ms]
 
 def now_doing(msgs, running):
     for m in reversed(msgs):
@@ -177,7 +302,7 @@ def now_doing(msgs, running):
             if c.get("type") == "toolCall" and running:
                 t = (c.get("arguments") or {}).get("title")
                 if t:
-                    return t
+                    return mask(t)
         tx = text_of(m)
         if tx.strip():
             return clean(tx, 70)
@@ -258,9 +383,9 @@ def build_state():
             for m in msgs[-80:]:
                 tx = text_of(m)
                 if m["role"] == "user" and clean(tx):
-                    comments.append({"ts": m["timestamp"], "from": "대표님", "to": name, "text": clean(tx, 160)})
+                    comments.append({"ts": m["timestamp"], "from": "대표님", "to": name, "text": clean(tx, 160), "sid": r["id"]})
                 elif m["role"] == "assistant" and len(tx.strip()) > 15:
-                    comments.append({"ts": m["timestamp"], "from": name, "to": "대표님", "text": clean(tx, 150)})
+                    comments.append({"ts": m["timestamp"], "from": name, "to": "대표님", "text": clean(tx, 150), "sid": r["id"]})
         for k in sorted(kids, key=lambda x: -x["updated_at"]):
             # 팀원 = 채팅이 맡긴 하위 작업. 제목이 '[팀명] 작업명'이면 그 팀, 아니면 '팀 미지정'
             tag, task = split_tag(k["title"])
@@ -295,9 +420,9 @@ def build_state():
                     else:
                         txt = clean(tx, 150)
                     if re.search(r"[가-힣]", txt):
-                        comments.append({"ts": m["timestamp"], "from": pname_, "to": who, "text": txt})
+                        comments.append({"ts": m["timestamp"], "from": pname_, "to": who, "text": mask(txt), "sid": k["id"]})
                 elif m["role"] == "assistant" and len(tx.strip()) > 15 and re.search(r"[가-힣]", tx):
-                    comments.append({"ts": m["timestamp"], "from": who, "to": pname_, "text": clean(tx, 150)})
+                    comments.append({"ts": m["timestamp"], "from": who, "to": pname_, "text": clean(tx, 150), "sid": k["id"]})
         agents += list(latest.values())
         agents.sort(key=lambda a: (not a["lead"], a["status"] != "run", -a["updated"]))
         for i, a in enumerate(agents):
@@ -309,6 +434,227 @@ def build_state():
     T = load_teams()
     return {"syncedAt": int(now * 1000), "rooms": rooms, "theme": CFG["theme"], "avatarStyle": T.get("avatar_style", "initial"), "sendLink": CFG["send_link"], "canSend": bool(CFG.get("allow_send"))}
 
+
+# ---- 대화 불러오기·검색 (읽기 전용) ----
+SID_RE = re.compile(r"[A-Za-z0-9_-]{6,64}")
+FULL_RES = [
+    (re.compile(r"<recalled_memories>[\s\S]*?</recalled_memories>"), ""),
+    (re.compile(r"<system_message>[\s\S]*?</system_message>"), ""),
+    (re.compile(r"<system-reminder>[\s\S]*?</system-reminder>"), ""),
+    (re.compile(r"<aside_agent_message[^>]*>|</aside_agent_message>"), ""),
+    (re.compile(r"From another agent[^\n]*"), ""),
+    (re.compile(r"<<[A-Z_]+>>"), ""),
+    (re.compile(r"[ \t]+\n"), "\n"),
+    (re.compile(r"\n{3,}"), "\n\n"),
+]
+
+def clean_full(s, n=3000):
+    s = mask(s)
+    for rx, rep in FULL_RES:
+        s = rx.sub(rep, s)
+    s = s.strip()
+    return s if len(s) <= n else s[:n].rstrip() + " …(길어서 줄였어요)"
+
+def open_db():
+    db = sqlite3.connect(f"file:{os.path.join(CFG['aside_dir'], 'state.db')}?mode=ro", uri=True, timeout=2)
+    db.row_factory = sqlite3.Row
+    return db
+
+def room_allowed(pid):
+    return pid and not (CFG["rooms"] and pid not in CFG["rooms"]) and pid not in CFG["exclude_rooms"]
+
+SESS_COLS = "id,project_id,parent_id,title,status,created_at,updated_at,model"
+SESS_OK = "archived_at is null and coalesce(incognito,0)=0 and coalesce(ephemeral,0)=0"
+
+def session_row(db, sid):
+    if not SID_RE.fullmatch(sid or ""):
+        return None
+    r = db.execute(f"select {SESS_COLS} from sessions where id=? and {SESS_OK}", (sid,)).fetchone()
+    return r if r and room_allowed(r["project_id"]) else None
+
+def readable(m, is_root):
+    """사람이 읽을 말만. 도구 기록·시스템 문구는 빼요. who: boss(대표님) lead(팀장) member(팀원) agent(다른 직원 보고)"""
+    raw = m["content"][0]["text"] if m["content"] else ""
+    if m["role"] == "user":
+        from_agent = "<aside_agent_message" in raw
+        txt = clean_full(raw)
+        if not txt:
+            return None
+        who = ("agent" if from_agent else "boss") if is_root else "lead"
+    else:
+        txt = clean_full(raw)
+        if not txt:
+            return None
+        who = "lead" if is_root else "member"
+    return {"ts": m["timestamp"], "who": who, "text": txt}
+
+def session_history(sid, before=None, around=None, limit=50):
+    db = open_db()
+    try:
+        r = session_row(db, sid)
+    finally:
+        db.close()
+    if not r:
+        return None
+    lg = get_log(sid)
+    if not lg:
+        return {"id": sid, "items": [], "more": False}
+    is_root = not r["parent_id"]
+    limit = max(5, min(int(limit or 50), 200))
+
+    def items_now():
+        return [x for x in (readable(m, is_root) for m in lg.entries) if x]
+
+    items = items_now()
+    if around is not None:
+        while lg.start and (not items or items[0]["ts"] > around):
+            lg.extend_back(); items = items_now()
+        idx = next((i for i, x in enumerate(items) if x["ts"] >= around), len(items) - 1)
+        a = max(0, idx - limit // 2)
+        while a == 0 and lg.start and idx < limit // 2 + 1:
+            if not lg.extend_back():
+                break
+            items = items_now(); idx = next((i for i, x in enumerate(items) if x["ts"] >= around), len(items) - 1); a = max(0, idx - limit // 2)
+        page = items[a:a + limit]
+        return {"id": sid, "root": is_root, "items": page, "more": a > 0 or bool(lg.start), "newer": a + limit < len(items)}
+    if before is not None:
+        older = [x for x in items if x["ts"] < before]
+        while len(older) < limit and lg.start:
+            lg.extend_back(); items = items_now(); older = [x for x in items if x["ts"] < before]
+        page = older[-limit:]
+        return {"id": sid, "root": is_root, "items": page, "more": len(older) > limit or bool(lg.start)}
+    while len(items) < limit and lg.start:
+        lg.extend_back(); items = items_now()
+    return {"id": sid, "root": is_root, "items": items[-limit:], "more": len(items) > limit or bool(lg.start)}
+
+def _names(db, pid, T):
+    lc = lead_cfg(T, pid)
+    def name_of(r):
+        if not r["parent_id"]:
+            return lc["name"]
+        tag, task = split_tag(r["title"])
+        return tag or team_by_rules(T, pid, r["title"]) or short_title(task, 12)
+    return lc["name"], name_of
+
+def room_sessions(db, pid, before_s=None):
+    q = f"select {SESS_COLS} from sessions where project_id=? and {SESS_OK}"
+    args = [pid]
+    if before_s:
+        q += " and created_at<?"; args.append(before_s)
+    return db.execute(q + " order by updated_at desc", args).fetchall()
+
+def room_history(pid, before, limit=50, max_sessions=400):
+    """방 전체 대화를 시간 거꾸로. before(ms) 보다 오래된 것 limit개. 48시간 창 밖도 돼요."""
+    if not room_allowed(pid):
+        return None
+    limit = max(5, min(int(limit or 50), 200))
+    T = load_teams()
+    db = open_db()
+    try:
+        lead_name, name_of = _names(db, pid, T)
+        rows = room_sessions(db, pid, before / 1000)
+    finally:
+        db.close()
+    heap, scanned, t0 = [], 0, time.time()
+    _seq = iter(range(10**9))
+    for r in rows:
+        if len(heap) >= limit and r["updated_at"] * 1000 < heap[0][0]:
+            break                      # 이 뒤 작업들은 전부 더 오래돼서 볼 필요 없어요
+        if scanned >= max_sessions or time.time() - t0 > 6:
+            break
+        scanned += 1
+        lg = get_log(r["id"])
+        if not lg:
+            continue
+        is_root = not r["parent_id"]
+        nm = name_of(r)
+        def push_from(entries):
+            for m in entries:
+                if m["timestamp"] >= before:
+                    continue
+                x = readable(m, is_root)
+                if not x:
+                    continue
+                fr = {"boss": "대표님", "lead": lead_name, "member": nm, "agent": "다른 직원"}[x["who"]]
+                to = lead_name if (x["who"] in ("boss", "member", "agent")) else ("대표님" if is_root else nm)
+                item = (x["ts"], next(_seq), {"ts": x["ts"], "from": fr, "to": to, "text": clean(x["text"], 300), "sid": r["id"]})
+                if len(heap) < limit:
+                    heapq.heappush(heap, item)
+                elif item[0] > heap[0][0]:
+                    heapq.heapreplace(heap, item)
+        push_from(lg.entries)
+        # 이 파일 앞부분이 아직 안 읽혔고, 그 안에 더 필요한 대화가 있을 수 있으면 조금 더 읽어요
+        while lg.start and (len(heap) < limit or (lg.entries and lg.entries[0]["timestamp"] > heap[0][0])) and time.time() - t0 < 6:
+            first = lg.entries[0]["timestamp"] if lg.entries else None
+            n_before = len(lg.entries)
+            if not lg.extend_back():
+                break
+            push_from(lg.entries[: len(lg.entries) - n_before])
+    items = [x[2] for x in sorted(heap, key=lambda x: (x[0], x[1]))]
+    return {"room": pid, "items": items, "more": len(items) >= limit}
+
+def search_room(pid, q, limit=40, max_sessions=1500):
+    if not room_allowed(pid):
+        return None
+    q = (q or "").strip()
+    if len(q) < 1:
+        return {"q": q, "hits": []}
+    ql = q.lower()
+    T = load_teams()
+    db = open_db()
+    try:
+        lead_name, name_of = _names(db, pid, T)
+        rows = room_sessions(db, pid)
+    finally:
+        db.close()
+    hits, t0, scanned, partial = [], time.time(), 0, False
+    for r in rows:
+        if scanned >= max_sessions or time.time() - t0 > 8:
+            partial = True
+            break
+        scanned += 1
+        lg = get_log(r["id"])
+        if not lg:
+            continue
+        entries = lg.full() if os.path.getsize(lg.path) < 60_000_000 else lg.entries
+        is_root = not r["parent_id"]
+        nm = name_of(r)
+        for m in entries:
+            raw = m["content"][0]["text"] if m["content"] else ""
+            if ql not in raw.lower():
+                continue
+            x = readable(m, is_root)
+            if not x or ql not in x["text"].lower():
+                continue
+            i = x["text"].lower().find(ql)
+            snip = x["text"][max(0, i - 50): i + len(q) + 80].replace("\n", " ")
+            fr = {"boss": "대표님", "lead": lead_name, "member": nm, "agent": "다른 직원"}[x["who"]]
+            hits.append({"sid": r["id"], "ts": x["ts"], "from": fr, "who": x["who"], "task": short_title(r["title"], 24),
+                         "snippet": ("…" if i > 50 else "") + snip + "…"})
+    hits.sort(key=lambda h: -h["ts"])
+    return {"q": q, "hits": hits[:limit], "total": len(hits), "partial": partial, "scanned": scanned}
+
+def json_reply(h, obj, status=200):
+    body = json.dumps(obj, ensure_ascii=False).encode()
+    h.send_response(status)
+    h.send_header("Content-Type", "application/json; charset=utf-8")
+    h.send_header("Cache-Control", "no-store")
+    h.end_headers(); h.wfile.write(body)
+
+
+_STATE = {"t": 0, "v": None}
+_STATE_LOCK = threading.Lock()
+
+def cached_state(ttl=2.0):
+    """여러 화면(맥·폰)이 동시에 봐도 2초 안에는 한 번만 계산해요. 내용이 같으면 ETag로 304."""
+    with _STATE_LOCK:
+        if _STATE["v"] and time.time() - _STATE["t"] < ttl:
+            return _STATE["v"]
+        st = build_state()
+        core = json.dumps({k: v for k, v in st.items() if k != "syncedAt"}, ensure_ascii=False, sort_keys=True)
+        st["_etag"] = '"' + hashlib.md5(core.encode()).hexdigest()[:16] + '"'
+        _STATE.update(t=time.time(), v=st)
+        return st
 
 def send_to_session(sid, mode, text):
     """Aside CLI 공식 명령으로 지시 전달. queue=지금 단계 끝나면, steer=바로 끼어들기, resume=쉬는 작업 깨우기"""
@@ -396,14 +742,32 @@ class Handler(SimpleHTTPRequestHandler):
             return self._send_login()
         if u.path == "/api/state":
             try:
-                body = json.dumps(build_state(), ensure_ascii=False).encode()
+                st = cached_state()
+                tag = st["_etag"]
+                if self.headers.get("If-None-Match") == tag:
+                    self.send_response(304); self.send_header("ETag", tag); self.end_headers(); return
+                body = json.dumps({k: v for k, v in st.items() if k != "_etag"}, ensure_ascii=False).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.send_header("Cache-Control", "no-store")
+                self.send_header("Cache-Control", "no-store"); self.send_header("ETag", tag)
                 self.end_headers(); self.wfile.write(body)
             except Exception as e:
                 self.send_response(500); self.end_headers(); self.wfile.write(str(e).encode())
             return
+        if u.path in ("/api/history", "/api/room_history", "/api/search"):
+            q = parse_qs(u.query)
+            g = lambda k, d=None: (q.get(k) or [d])[0]
+            num = lambda k: int(g(k)) if (g(k) or "").lstrip("-").isdigit() else None
+            try:
+                if u.path == "/api/history":
+                    res = session_history(g("id"), before=num("before"), around=num("around"), limit=num("limit") or 50)
+                elif u.path == "/api/room_history":
+                    res = room_history(g("room"), before=num("before") or int(time.time() * 1000), limit=num("limit") or 50)
+                else:
+                    res = search_room(g("room"), g("q", ""))
+            except Exception as e:
+                return json_reply(self, {"error": str(e)}, 500)
+            return json_reply(self, res) if res is not None else json_reply(self, {"error": "볼 수 없는 작업이에요"}, 404)
         if u.path == "/themes/list.json":
             items = []
             for d in sorted(os.listdir(os.path.join(WEB, "themes"))):
